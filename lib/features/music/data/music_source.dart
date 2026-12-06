@@ -24,24 +24,24 @@ class Track {
   String get key => '$source:$sourceId';
 
   Map<String, dynamic> toJson() => {
-        'source': source,
-        'source_id': sourceId,
-        'title': title,
-        'artist': artist,
-        'artwork_url': artworkUrl,
-        'duration_seconds': duration?.inSeconds,
-      };
+    'source': source,
+    'source_id': sourceId,
+    'title': title,
+    'artist': artist,
+    'artwork_url': artworkUrl,
+    'duration_seconds': duration?.inSeconds,
+  };
 
   factory Track.fromJson(Map<String, dynamic> json) => Track(
-        source: json['source'] as String,
-        sourceId: json['source_id'] as String,
-        title: json['title'] as String,
-        artist: json['artist'] as String,
-        artworkUrl: json['artwork_url'] as String?,
-        duration: json['duration_seconds'] == null
-            ? null
-            : Duration(seconds: json['duration_seconds'] as int),
-      );
+    source: json['source'] as String,
+    sourceId: json['source_id'] as String,
+    title: json['title'] as String,
+    artist: json['artist'] as String,
+    artworkUrl: json['artwork_url'] as String?,
+    duration: json['duration_seconds'] == null
+        ? null
+        : Duration(seconds: json['duration_seconds'] as int),
+  );
 
   @override
   bool operator ==(Object other) => other is Track && other.key == key;

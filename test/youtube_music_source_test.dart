@@ -7,7 +7,10 @@ import 'package:music_app/features/music/data/youtube_music_source.dart';
 
 void main() {
   test('parseIsoDuration', () {
-    expect(parseIsoDuration('PT3M45S'), const Duration(minutes: 3, seconds: 45));
+    expect(
+      parseIsoDuration('PT3M45S'),
+      const Duration(minutes: 3, seconds: 45),
+    );
     expect(parseIsoDuration('PT1H2S'), const Duration(hours: 1, seconds: 2));
     expect(parseIsoDuration('bad'), isNull);
   });
@@ -68,6 +71,9 @@ void main() {
       apiKey: 'k',
       client: MockClient((_) async => http.Response('quota', 403)),
     );
-    expect(source.topTracks(region: 'PE'), throwsA(isA<MusicSourceException>()));
+    expect(
+      source.topTracks(region: 'PE'),
+      throwsA(isA<MusicSourceException>()),
+    );
   });
 }

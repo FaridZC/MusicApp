@@ -1,10 +1,17 @@
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:go_router/go_router.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../../../core/config.dart';
 import '../../../shared/app_shell.dart';
+import '../data/library_repository.dart';
 import '../data/music_providers.dart';
 import '../data/music_source.dart';
+import '../player/player_controller.dart';
+import 'music_widgets.dart';
+
+const _bottomSpace = EdgeInsets.only(bottom: 180);
+const favoritesId = 'favoritos';
 
 String _greeting() {
   final h = DateTime.now().hour;
@@ -18,21 +25,150 @@ class MusicHomeScreen extends ConsumerWidget {
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
+    final playlists = ref.watch(playlistsProvider).value ?? const <Playlist>[];
+    final recent = ref.watch(recentlyPlayedProvider).value ?? const <Track>[];
+
     return Scaffold(
       appBar: AppBar(
         title: const Text('Inicio'),
         actions: const [TopActions(inMusic: true)],
       ),
-      body: ListView(
-        padding: const EdgeInsets.only(bottom: 180),
-        children: [
-          Padding(
-            padding: const EdgeInsets.symmetric(horizontal: 16),
-            child: Text(_greeting()),
-          ),
-          const _SectionTitle('Top canciones'),
-          _TrackList(provider: topTracksProvider, limit: 8),
-        ],
+      body: RefreshIndicator(
+        onRefresh: () async {
+          ref
+            ..invalidate(topTracksProvider)
+            ..invalidate(recentlyPlayedProvider)
+            ..invalidate(playlistsProvider);
+        },
+        child: ListView(
+          padding: _bottomSpace,
+          children: [
+            Padding(
+              padding: const EdgeInsets.symmetric(horizontal: 16),
+              child: Text(_greeting()),
+            ),
+            const SizedBox(height: 16),
+            _QuickAccessGrid(playlists: playlists),
+            if (recent.isNotEmpty) ...[
+              const SectionTitle('Escuchado recientemente'),
+              _TrackCarousel(tracks: recent),
+            ],
+            SectionTitle(
+              'Top canciones · ${AppConfig.defaultRegion}',
+              trailing: TextButton(
+                onPressed: () => context.go('/musica/rankings'),
+                child: const Text('Ver todo'),
+              ),
+            ),
+            _TrackList(provider: topTracksProvider, limit: 5),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+class _QuickAccessGrid extends StatelessWidget {
+  const _QuickAccessGrid({required this.playlists});
+  final List<Playlist> playlists;
+
+  @override
+  Widget build(BuildContext context) {
+    final items = <(String, String, Widget)>[
+      (
+        favoritesId,
+        'Favoritos',
+        const PlaylistCover(covers: [], size: 52, icon: Icons.favorite),
+      ),
+      for (final p in playlists.take(5))
+        (p.id, p.name, PlaylistCover(covers: p.covers, size: 52)),
+    ];
+    final scheme = Theme.of(context).colorScheme;
+    return Padding(
+      padding: const EdgeInsets.symmetric(horizontal: 16),
+      child: LayoutBuilder(
+        builder: (context, box) {
+          final w = (box.maxWidth - 8) / 2;
+          return Wrap(
+            spacing: 8,
+            runSpacing: 8,
+            children: [
+              for (final (id, name, cover) in items)
+                SizedBox(
+                  width: w,
+                  child: Material(
+                    color: scheme.surfaceContainer,
+                    borderRadius: BorderRadius.circular(12),
+                    clipBehavior: Clip.antiAlias,
+                    child: InkWell(
+                      onTap: () => context.go('/musica/biblioteca/lista/$id'),
+                      child: Row(
+                        children: [
+                          cover,
+                          const SizedBox(width: 10),
+                          Expanded(
+                            child: Text(
+                              name,
+                              maxLines: 2,
+                              overflow: TextOverflow.ellipsis,
+                              style: const TextStyle(
+                                fontWeight: FontWeight.w600,
+                              ),
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+                  ),
+                ),
+            ],
+          );
+        },
+      ),
+    );
+  }
+}
+
+class _TrackCarousel extends ConsumerWidget {
+  const _TrackCarousel({required this.tracks});
+  final List<Track> tracks;
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    return SizedBox(
+      height: 210,
+      child: ListView.separated(
+        scrollDirection: Axis.horizontal,
+        padding: const EdgeInsets.symmetric(horizontal: 16),
+        itemCount: tracks.length,
+        separatorBuilder: (_, _) => const SizedBox(width: 12),
+        itemBuilder: (context, i) {
+          final t = tracks[i];
+          return InkWell(
+            borderRadius: BorderRadius.circular(14),
+            onTap: () => ref
+                .read(playerProvider.notifier)
+                .playTracks(tracks, startIndex: i),
+            onLongPress: () => showTrackMenu(context, ref, t),
+            child: SizedBox(
+              width: 150,
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Artwork(t.artworkUrl, size: 150, radius: 14),
+                  const SizedBox(height: 6),
+                  Text(
+                    t.title,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: const TextStyle(fontWeight: FontWeight.w600),
+                  ),
+                  Text(t.artist, maxLines: 1, overflow: TextOverflow.ellipsis),
+                ],
+              ),
+            ),
+          );
+        },
       ),
     );
   }
@@ -49,9 +185,9 @@ class RankingsScreen extends ConsumerWidget {
         actions: const [TopActions(inMusic: true)],
       ),
       body: ListView(
-        padding: const EdgeInsets.only(bottom: 180),
+        padding: _bottomSpace,
         children: [
-          _SectionTitle('Top ${AppConfig.defaultRegion}'),
+          SectionTitle('Top ${AppConfig.defaultRegion}'),
           _TrackList(provider: topTracksProvider, numbered: true),
         ],
       ),
@@ -59,19 +195,200 @@ class RankingsScreen extends ConsumerWidget {
   }
 }
 
-class LibraryScreen extends StatelessWidget {
+class LibraryScreen extends ConsumerWidget {
   const LibraryScreen({super.key});
 
   @override
-  Widget build(BuildContext context) {
+  Widget build(BuildContext context, WidgetRef ref) {
+    final playlists = ref.watch(playlistsProvider);
+    final favCount = ref.watch(favoritesProvider).value?.length;
+
     return Scaffold(
       appBar: AppBar(
         title: const Text('Biblioteca'),
-        actions: const [TopActions(inMusic: true)],
+        actions: [
+          IconButton.filledTonal(
+            tooltip: 'Nueva lista',
+            icon: const Icon(Icons.add),
+            onPressed: () async {
+              final name = await askPlaylistName(context);
+              if (name != null) {
+                await ref.read(libraryActionsProvider).createPlaylist(name);
+              }
+            },
+          ),
+          const SizedBox(width: 8),
+          const TopActions(inMusic: true),
+        ],
       ),
-      body: const ComingSoon(
-        icon: Icons.library_music_outlined,
-        text: 'Aquí estarán tus Favoritos y tus listas (paso 3).',
+      body: ListView(
+        padding: _bottomSpace,
+        children: [
+          const SectionTitle('Tus listas'),
+          ListTile(
+            leading: const PlaylistCover(covers: [], icon: Icons.favorite),
+            title: const Text('Favoritos'),
+            subtitle: Text(
+              favCount == null ? 'Lista' : 'Lista · $favCount canciones',
+            ),
+            onTap: () => context.go('/musica/biblioteca/lista/$favoritesId'),
+          ),
+          ...switch (playlists) {
+            AsyncData(:final value) => [
+              for (final p in value)
+                ListTile(
+                  leading: PlaylistCover(covers: p.covers),
+                  title: Text(p.name),
+                  subtitle: Text('Lista · ${p.trackCount} canciones'),
+                  onTap: () => context.go('/musica/biblioteca/lista/${p.id}'),
+                ),
+            ],
+            AsyncError(:final error) => [
+              Padding(
+                padding: const EdgeInsets.all(16),
+                child: Text('No se pudieron cargar tus listas: $error'),
+              ),
+            ],
+            _ => [const Center(child: CircularProgressIndicator())],
+          },
+        ],
+      ),
+    );
+  }
+}
+
+class PlaylistScreen extends ConsumerWidget {
+  const PlaylistScreen({super.key, required this.id});
+  final String id;
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final isFavorites = id == favoritesId;
+    final tracksAsync = isFavorites
+        ? ref.watch(favoritesProvider)
+        : ref.watch(playlistTracksProvider(id));
+    final playlist = isFavorites
+        ? null
+        : ref
+              .watch(playlistsProvider)
+              .value
+              ?.where((p) => p.id == id)
+              .firstOrNull;
+    final name = isFavorites ? 'Favoritos' : playlist?.name ?? '';
+    final tracks = tracksAsync.value ?? const <Track>[];
+    final player = ref.read(playerProvider.notifier);
+
+    return Scaffold(
+      appBar: AppBar(
+        titleTextStyle: Theme.of(context).textTheme.titleLarge,
+        actions: [
+          if (!isFavorites)
+            PopupMenuButton<String>(
+              tooltip: 'Opciones de la lista',
+              onSelected: (v) async {
+                final actions = ref.read(libraryActionsProvider);
+                if (v == 'rename') {
+                  final n = await askPlaylistName(context, initial: name);
+                  if (n != null) await actions.renamePlaylist(id, n);
+                } else if (v == 'delete') {
+                  await actions.deletePlaylist(id);
+                  if (context.mounted) context.go('/musica/biblioteca');
+                }
+              },
+              itemBuilder: (_) => const [
+                PopupMenuItem(value: 'rename', child: Text('Cambiar nombre')),
+                PopupMenuItem(value: 'delete', child: Text('Eliminar lista')),
+              ],
+            ),
+        ],
+      ),
+      body: ListView(
+        padding: _bottomSpace,
+        children: [
+          Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 16),
+            child: Row(
+              children: [
+                PlaylistCover(
+                  covers:
+                      playlist?.covers ??
+                      [
+                        for (final t in tracks.take(4))
+                          if (t.artworkUrl case final String u) u,
+                      ],
+                  size: 120,
+                  icon: isFavorites ? Icons.favorite : null,
+                ),
+                const SizedBox(width: 16),
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(
+                        name,
+                        style: Theme.of(context).textTheme.headlineSmall
+                            ?.copyWith(fontWeight: FontWeight.w800),
+                      ),
+                      Text('${tracks.length} canciones'),
+                      const SizedBox(height: 12),
+                      Row(
+                        children: [
+                          FilledButton.icon(
+                            onPressed: tracks.isEmpty
+                                ? null
+                                : () {
+                                    if (ref.read(playerProvider).shuffle) {
+                                      player.toggleShuffle();
+                                    }
+                                    player.playTracks(tracks);
+                                  },
+                            icon: const Icon(Icons.play_arrow_rounded),
+                            label: const Text('Reproducir'),
+                          ),
+                          const SizedBox(width: 8),
+                          IconButton.filledTonal(
+                            tooltip: 'Aleatorio',
+                            onPressed: tracks.isEmpty
+                                ? null
+                                : () {
+                                    if (!ref.read(playerProvider).shuffle) {
+                                      player.toggleShuffle();
+                                    }
+                                    player.playTracks(
+                                      tracks,
+                                      startIndex:
+                                          DateTime.now().millisecond %
+                                          tracks.length,
+                                    );
+                                  },
+                            icon: const Icon(Icons.shuffle_rounded),
+                          ),
+                        ],
+                      ),
+                    ],
+                  ),
+                ),
+              ],
+            ),
+          ),
+          const SizedBox(height: 16),
+          if (tracksAsync.isLoading && tracks.isEmpty)
+            const Center(child: CircularProgressIndicator())
+          else if (tracks.isEmpty)
+            const Padding(
+              padding: EdgeInsets.all(24),
+              child: Text(
+                'Aún no hay canciones. Usa el menú ⋮ de cualquier canción para agregarla.',
+                textAlign: TextAlign.center,
+              ),
+            ),
+          for (var i = 0; i < tracks.length; i++)
+            TrackTile(
+              track: tracks[i],
+              playlistId: isFavorites ? null : id,
+              onTap: () => player.playTracks(tracks, startIndex: i),
+            ),
+        ],
       ),
     );
   }
@@ -102,7 +419,7 @@ class _SearchScreenState extends ConsumerState<SearchScreen> {
         actions: const [TopActions(inMusic: true)],
       ),
       body: ListView(
-        padding: const EdgeInsets.only(bottom: 180),
+        padding: _bottomSpace,
         children: [
           Padding(
             padding: const EdgeInsets.all(16),
@@ -113,69 +430,31 @@ class _SearchScreenState extends ConsumerState<SearchScreen> {
                 hintText: 'Canciones o artistas',
                 prefixIcon: Icon(Icons.search),
               ),
-              onSubmitted: (v) =>
-                  ref.read(searchQueryProvider.notifier).set(v),
+              onSubmitted: (v) => ref.read(searchQueryProvider.notifier).set(v),
             ),
           ),
-          if (query.isNotEmpty) _TrackList(provider: searchResultsProvider),
+          if (query.isNotEmpty)
+            _TrackList(provider: searchResultsProvider, single: true),
         ],
       ),
     );
   }
 }
 
-/// Mini reproductor provisional; el reproductor completo llega en el paso 3.
-class MiniPlayer extends ConsumerWidget {
-  const MiniPlayer({super.key});
-
-  @override
-  Widget build(BuildContext context, WidgetRef ref) {
-    final track = ref.watch(nowPlayingProvider);
-    if (track == null) return const SizedBox.shrink();
-    final scheme = Theme.of(context).colorScheme;
-    return Container(
-      margin: const EdgeInsets.only(bottom: 8),
-      decoration: BoxDecoration(
-        color: scheme.surfaceContainer.withValues(alpha: 0.97),
-        borderRadius: BorderRadius.circular(28),
-      ),
-      child: ListTile(
-        leading: _Artwork(track.artworkUrl, size: 44, circle: true),
-        title: Text(track.title, maxLines: 1, overflow: TextOverflow.ellipsis),
-        subtitle: Text(track.artist, maxLines: 1),
-        trailing: Icon(Icons.play_arrow_rounded, color: scheme.primary),
-      ),
-    );
-  }
-}
-
-class _SectionTitle extends StatelessWidget {
-  const _SectionTitle(this.text);
-  final String text;
-
-  @override
-  Widget build(BuildContext context) => Padding(
-        padding: const EdgeInsets.fromLTRB(16, 24, 16, 8),
-        child: Text(
-          text,
-          style: Theme.of(context)
-              .textTheme
-              .titleLarge
-              ?.copyWith(fontWeight: FontWeight.w700),
-        ),
-      );
-}
-
+/// Lista de canciones de un proveedor. Con [single], tocar una canción la
+/// reproduce sola y llena la cola con parecidas; si no, reproduce la lista.
 class _TrackList extends ConsumerWidget {
   const _TrackList({
     required this.provider,
     this.limit,
     this.numbered = false,
+    this.single = false,
   });
 
   final FutureProvider<List<Track>> provider;
   final int? limit;
   final bool numbered;
+  final bool single;
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
@@ -187,7 +466,9 @@ class _TrackList extends ConsumerWidget {
         ),
       );
     }
-    return ref.watch(provider).when(
+    return ref
+        .watch(provider)
+        .when(
           loading: () => const Padding(
             padding: EdgeInsets.all(32),
             child: Center(child: CircularProgressIndicator()),
@@ -197,58 +478,21 @@ class _TrackList extends ConsumerWidget {
             child: Text('No se pudo cargar: $e'),
           ),
           data: (tracks) {
-            final shown = limit == null ? tracks : tracks.take(limit!);
-            var i = 0;
+            final shown = limit == null ? tracks : tracks.take(limit!).toList();
+            final player = ref.read(playerProvider.notifier);
             return Column(
               children: [
-                for (final t in shown)
-                  ListTile(
-                    leading: Row(
-                      mainAxisSize: MainAxisSize.min,
-                      children: [
-                        if (numbered)
-                          SizedBox(
-                            width: 28,
-                            child: Text('${++i}', textAlign: TextAlign.center),
-                          ),
-                        _Artwork(t.artworkUrl),
-                      ],
-                    ),
-                    title: Text(
-                      t.title,
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                    ),
-                    subtitle: Text(t.artist, maxLines: 1),
-                    onTap: () => ref.read(nowPlayingProvider.notifier).play(t),
+                for (var i = 0; i < shown.length; i++)
+                  TrackTile(
+                    track: shown[i],
+                    number: numbered ? i + 1 : null,
+                    onTap: () => single
+                        ? player.playTrack(shown[i])
+                        : player.playTracks(tracks, startIndex: i),
                   ),
               ],
             );
           },
         );
-  }
-}
-
-class _Artwork extends StatelessWidget {
-  const _Artwork(this.url, {this.size = 52, this.circle = false});
-  final String? url;
-  final double size;
-  final bool circle;
-
-  @override
-  Widget build(BuildContext context) {
-    final radius = BorderRadius.circular(circle ? size : 10);
-    return ClipRRect(
-      borderRadius: radius,
-      child: SizedBox.square(
-        dimension: size,
-        child: url == null
-            ? ColoredBox(
-                color: Theme.of(context).colorScheme.surfaceContainer,
-                child: const Icon(Icons.music_note),
-              )
-            : Image.network(url!, fit: BoxFit.cover),
-      ),
-    );
   }
 }

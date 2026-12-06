@@ -1,0 +1,27 @@
+import 'package:material_ui/material_ui.dart';
+
+import '../data/music_source.dart';
+
+enum EngineStatus { idle, buffering, playing, paused, ended }
+
+/// Lo que reproduce el audio/video de una fuente concreta.
+///
+/// El [PlayerController] (cola, aleatorio, repetir, temporizador) solo habla
+/// con esta interfaz, así que al cambiar de fuente solo se cambia el motor.
+abstract class PlaybackEngine {
+  Stream<EngineStatus> get status;
+  Stream<Duration> get position;
+
+  /// Duración que informa el motor, por si la canción no la traía.
+  Stream<Duration> get duration;
+
+  Future<void> load(Track track, {bool autoplay = true});
+  Future<void> play();
+  Future<void> pause();
+  Future<void> seek(Duration position);
+
+  /// Vista del reproductor. Algunas fuentes (YouTube) exigen que se vea.
+  Widget buildView(BuildContext context);
+
+  void dispose();
+}

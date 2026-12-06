@@ -25,5 +25,6 @@ class ThemeController extends Notifier<AppPalette> {
   }
 }
 
-final themeControllerProvider =
-    NotifierProvider<ThemeController, AppPalette>(ThemeController.new);
+final themeControllerProvider = NotifierProvider<ThemeController, AppPalette>(
+  ThemeController.new,
+);

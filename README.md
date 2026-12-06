@@ -11,7 +11,8 @@ lib/
   core/                 configuración, rutas y temas de color
   features/
     auth/               registro e inicio de sesión con correo
-    music/data/         MusicSource (contrato) + YoutubeMusicSource
+    music/data/         MusicSource (contrato) + YoutubeMusicSource, biblioteca
+    music/player/       reproductor: cola, aleatorio, repetir, temporizador
     music/presentation/ Inicio, Rankings, Biblioteca, Buscar, mini reproductor
     social/presentation/ Inicio social, Mensajes, Crear, Perfil
     settings/           Ajustes (temas)
@@ -54,16 +55,20 @@ cumpla `MusicSource` y se cambia en `music_providers.dart`.
    flutter run -d windows --dart-define-from-file=env.json    # Windows
    ```
 
-Sin `SUPABASE_URL` la app abre sin pedir cuenta (útil para probar la parte de
-música). Sin `YOUTUBE_API_KEY` las listas de canciones muestran un aviso.
+Sin `SUPABASE_URL` la app abre sin pedir cuenta y guarda Favoritos, listas e
+historial solo en el dispositivo (útil para probar la parte de música). Sin `YOUTUBE_API_KEY` las listas de canciones muestran un aviso.
 
 ## Límites de YouTube
 
 - El reproductor de YouTube debe estar visible: no hay audio en segundo plano
   ni descargas.
 - Cuota gratis: 10,000 unidades al día; una búsqueda cuesta 100.
-- El reproductor embebido funciona en web, Android e iOS. En escritorio
-  (Windows, Linux) se resolverá en el paso 3.
+- El reproductor embebido funciona en web, Android, iOS y macOS. En Windows y
+  Linux todavía no hay reproductor de YouTube embebido: la app abre, pero
+  muestra un aviso en lugar del video.
+- YouTube pide que su reproductor mida al menos 200×200 px; el mini
+  reproductor es más pequeño. Para uso personal funciona, pero hay que
+  ajustarlo antes de publicar.
 
 ## Pruebas
 

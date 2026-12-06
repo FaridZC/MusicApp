@@ -42,7 +42,8 @@ class SocialHomeScreen extends StatelessWidget {
           const SizedBox(height: 200),
           const ComingSoon(
             icon: Icons.dynamic_feed_outlined,
-            text: 'Aquí verás las publicaciones de quienes sigues y '
+            text:
+                'Aquí verás las publicaciones de quienes sigues y '
                 'sugerencias de música (paso 4).',
           ),
         ],
@@ -56,15 +57,15 @@ class MessagesScreen extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) => Scaffold(
-        appBar: AppBar(
-          title: const Text('Mensajes'),
-          actions: const [TopActions(inMusic: false)],
-        ),
-        body: const ComingSoon(
-          icon: Icons.send_outlined,
-          text: 'Chats 1 a 1 con canciones que se pueden reproducir (paso 4).',
-        ),
-      );
+    appBar: AppBar(
+      title: const Text('Mensajes'),
+      actions: const [TopActions(inMusic: false)],
+    ),
+    body: const ComingSoon(
+      icon: Icons.send_outlined,
+      text: 'Chats 1 a 1 con canciones que se pueden reproducir (paso 4).',
+    ),
+  );
 }
 
 class CreatePostScreen extends StatelessWidget {
@@ -72,15 +73,15 @@ class CreatePostScreen extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) => Scaffold(
-        appBar: AppBar(
-          title: const Text('Crear'),
-          actions: const [TopActions(inMusic: false)],
-        ),
-        body: const ComingSoon(
-          icon: Icons.add_box_outlined,
-          text: 'Crea historias y publicaciones con una canción (paso 4).',
-        ),
-      );
+    appBar: AppBar(
+      title: const Text('Crear'),
+      actions: const [TopActions(inMusic: false)],
+    ),
+    body: const ComingSoon(
+      icon: Icons.add_box_outlined,
+      text: 'Crea historias y publicaciones con una canción (paso 4).',
+    ),
+  );
 }
 
 class ProfileScreen extends StatelessWidget {
@@ -88,13 +89,13 @@ class ProfileScreen extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) => Scaffold(
-        appBar: AppBar(
-          title: const Text('Perfil'),
-          actions: const [TopActions(inMusic: false)],
-        ),
-        body: const ComingSoon(
-          icon: Icons.person_outline,
-          text: 'Tu perfil, tus publicaciones y tu canción del momento (paso 4).',
-        ),
-      );
+    appBar: AppBar(
+      title: const Text('Perfil'),
+      actions: const [TopActions(inMusic: false)],
+    ),
+    body: const ComingSoon(
+      icon: Icons.person_outline,
+      text: 'Tu perfil, tus publicaciones y tu canción del momento (paso 4).',
+    ),
+  );
 }

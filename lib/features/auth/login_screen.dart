@@ -44,8 +44,9 @@ class _LoginScreenState extends ConsumerState<LoginScreen> {
           data: {'username': _username.text.trim()},
         );
         if (res.session == null) {
-          setState(() => _message =
-              'Te enviamos un correo para confirmar tu cuenta. Ábrelo y luego inicia sesión.');
+          setState(
+            () => _message = 'Te enviamos un correo para confirmar tu cuenta. Ábrelo y luego inicia sesión.',
+          );
         }
       } else {
         await auth.signInWithPassword(
@@ -89,8 +90,9 @@ class _LoginScreenState extends ConsumerState<LoginScreen> {
                   if (_isSignUp) ...[
                     TextFormField(
                       controller: _username,
-                      decoration:
-                          const InputDecoration(labelText: 'Nombre de usuario'),
+                      decoration: const InputDecoration(
+                        labelText: 'Nombre de usuario',
+                      ),
                       validator: (v) => (v == null || v.trim().length < 3)
                           ? 'Mínimo 3 caracteres'
                           : null,
@@ -134,12 +136,14 @@ class _LoginScreenState extends ConsumerState<LoginScreen> {
                     onPressed: _loading
                         ? null
                         : () => setState(() {
-                              _isSignUp = !_isSignUp;
-                              _message = null;
-                            }),
-                    child: Text(_isSignUp
-                        ? '¿Ya tienes cuenta? Inicia sesión'
-                        : '¿No tienes cuenta? Regístrate'),
+                            _isSignUp = !_isSignUp;
+                            _message = null;
+                          }),
+                    child: Text(
+                      _isSignUp
+                          ? '¿Ya tienes cuenta? Inicia sesión'
+                          : '¿No tienes cuenta? Regístrate',
+                    ),
                   ),
                   if (_message != null) ...[
                     const SizedBox(height: 12),

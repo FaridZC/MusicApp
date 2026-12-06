@@ -1,14 +1,27 @@
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
+import 'package:music_app/features/music/data/music_providers.dart';
+import 'package:music_app/features/music/player/player_controller.dart';
+import 'package:music_app/features/music/player/player_ui.dart';
 import 'package:music_app/main.dart';
 import 'package:shared_preferences/shared_preferences.dart';
+
+import 'fakes.dart';
 
 void main() {
   setUp(() => SharedPreferences.setMockInitialValues({}));
 
+  Widget app() => ProviderScope(
+    overrides: [
+      playbackEngineProvider.overrideWithValue(FakeEngine()),
+      musicSourceProvider.overrideWithValue(FakeSource(top: [track('a')])),
+    ],
+    child: const MusicApp(),
+  );
+
   testWidgets('abre en Música y cambia a Social', (tester) async {
-    await tester.pumpWidget(const ProviderScope(child: MusicApp()));
+    await tester.pumpWidget(app());
     await tester.pumpAndSettle();
 
     expect(find.text('Rankings'), findsOneWidget);
@@ -22,7 +35,7 @@ void main() {
   });
 
   testWidgets('Ajustes permite cambiar el tema', (tester) async {
-    await tester.pumpWidget(const ProviderScope(child: MusicApp()));
+    await tester.pumpWidget(app());
     await tester.pumpAndSettle();
 
     await tester.tap(find.byTooltip('Ajustes').first);
@@ -34,5 +47,49 @@ void main() {
 
     final prefs = await SharedPreferences.getInstance();
     expect(prefs.getString('palette_id'), 'coral');
+  });
+
+  testWidgets('crear una lista desde Biblioteca', (tester) async {
+    await tester.pumpWidget(app());
+    await tester.pumpAndSettle();
+
+    await tester.tap(find.text('Biblioteca'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byTooltip('Nueva lista'));
+    await tester.pumpAndSettle();
+    await tester.enterText(find.byType(TextField), 'Para estudiar');
+    await tester.tap(find.text('Guardar'));
+    await tester.pumpAndSettle();
+
+    expect(find.text('Para estudiar'), findsOneWidget);
+    expect(
+      find.text('Lista · 0 canciones'),
+      findsNWidgets(2),
+    ); // Favoritos + la nueva
+  });
+
+  testWidgets('el mini reproductor abre el reproductor completo', (
+    tester,
+  ) async {
+    await tester.pumpWidget(app());
+    await tester.pumpAndSettle();
+
+    final container = ProviderScope.containerOf(
+      tester.element(find.byType(MusicApp)),
+    );
+    await container.read(playerProvider.notifier).playTracks([
+      track('a'),
+      track('b'),
+    ]);
+    await tester.pumpAndSettle();
+
+    expect(find.byTooltip('Pausar'), findsWidgets);
+    await tester.tap(find.byType(MiniPlayer));
+    await tester.pumpAndSettle();
+    expect(find.text('REPRODUCIENDO'), findsOneWidget);
+
+    await tester.tap(find.byTooltip('Siguiente').last);
+    await tester.pumpAndSettle();
+    expect(container.read(playerProvider).current, track('b'));
   });
 }

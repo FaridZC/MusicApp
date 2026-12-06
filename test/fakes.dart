@@ -1,0 +1,82 @@
+import 'dart:async';
+
+import 'package:material_ui/material_ui.dart';
+import 'package:music_app/features/music/data/music_source.dart';
+import 'package:music_app/features/music/player/playback_engine.dart';
+
+Track track(String id, {String artist = 'Artista'}) => Track(
+  source: 'fake',
+  sourceId: id,
+  title: 'Canción $id',
+  artist: artist,
+  duration: const Duration(minutes: 3),
+);
+
+class FakeEngine implements PlaybackEngine {
+  final statusCtrl = StreamController<EngineStatus>.broadcast(sync: true);
+  final positionCtrl = StreamController<Duration>.broadcast(sync: true);
+  final loaded = <Track>[];
+  final seeks = <Duration>[];
+  int pauses = 0;
+  int plays = 0;
+
+  @override
+  Stream<EngineStatus> get status => statusCtrl.stream;
+  @override
+  Stream<Duration> get position => positionCtrl.stream;
+  @override
+  Stream<Duration> get duration => const Stream.empty();
+
+  @override
+  Future<void> load(Track track, {bool autoplay = true}) async {
+    loaded.add(track);
+    scheduleMicrotask(() => statusCtrl.add(EngineStatus.playing));
+  }
+
+  @override
+  Future<void> play() async {
+    plays++;
+    statusCtrl.add(EngineStatus.playing);
+  }
+
+  @override
+  Future<void> pause() async {
+    pauses++;
+    statusCtrl.add(EngineStatus.paused);
+  }
+
+  @override
+  Future<void> seek(Duration position) async => seeks.add(position);
+
+  @override
+  Widget buildView(BuildContext context) =>
+      const ColoredBox(color: Colors.black);
+
+  @override
+  void dispose() {}
+}
+
+class FakeSource implements MusicSource {
+  FakeSource({this.top = const [], this.relatedTracks = const []});
+  final List<Track> top;
+  final List<Track> relatedTracks;
+
+  @override
+  String get id => 'fake';
+  @override
+  MusicSourceCapabilities get capabilities => const MusicSourceCapabilities(
+    backgroundPlayback: true,
+    offlineDownloads: false,
+    requiresVisiblePlayer: false,
+  );
+  @override
+  Future<List<Track>> search(String query, {int limit = 20}) async => top;
+  @override
+  Future<List<Track>> topTracks({
+    required String region,
+    int limit = 25,
+  }) async => top;
+  @override
+  Future<List<Track>> related(Track track, {int limit = 20}) async =>
+      relatedTracks;
+}
