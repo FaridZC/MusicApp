@@ -40,6 +40,20 @@ abstract class LibraryRepository {
   Future<List<Track>> recentlyPlayed({int limit = 20});
 }
 
+/// Guarda la canción en la tabla `tracks` (si no estaba) y devuelve su id.
+Future<String> upsertTrackId(SupabaseClient db, Track t) async {
+  final row = await db
+      .from('tracks')
+      .upsert(t.toJson(), onConflict: 'source,source_id')
+      .select('id')
+      .single();
+  return row['id'] as String;
+}
+
+/// Columnas de `tracks` que forman un [Track].
+const trackColumns =
+    'source, source_id, title, artist, artwork_url, duration_seconds';
+
 /// Guarda todo en Supabase (una cuenta, varios dispositivos).
 class SupabaseLibraryRepository implements LibraryRepository {
   SupabaseLibraryRepository(this._db);
@@ -50,14 +64,7 @@ class SupabaseLibraryRepository implements LibraryRepository {
   static const _trackCols =
       'source, source_id, title, artist, artwork_url, duration_seconds';
 
-  Future<String> _trackId(Track t) async {
-    final row = await _db
-        .from('tracks')
-        .upsert(t.toJson(), onConflict: 'source,source_id')
-        .select('id')
-        .single();
-    return row['id'] as String;
-  }
+  Future<String> _trackId(Track t) => upsertTrackId(_db, t);
 
   Future<String?> _existingTrackId(Track t) async {
     final row = await _db

@@ -14,7 +14,8 @@ lib/
     music/data/         MusicSource (contrato) + YoutubeMusicSource, biblioteca
     music/player/       reproductor: cola, aleatorio, repetir, temporizador
     music/presentation/ Inicio, Rankings, Biblioteca, Buscar, mini reproductor
-    social/presentation/ Inicio social, Mensajes, Crear, Perfil
+    social/data/        perfiles, historias, publicaciones, mensajes (Supabase)
+    social/presentation/ feed, historias, crear, chat, perfil
     settings/           Ajustes (temas)
   shared/               barra inferior, botones comunes
 supabase/migrations/    tablas y permisos de la base de datos
@@ -33,8 +34,9 @@ cumpla `MusicSource` y se cambia en `music_providers.dart`.
      crea un proyecto, activa *YouTube Data API v3* y crea una *API key*.
    - **Supabase:** crea un proyecto en [supabase.com](https://supabase.com).
      En *Project Settings > API* copia la *Project URL* y la *publishable key*.
-3. En Supabase, abre *SQL Editor*, pega el contenido de
-   `supabase/migrations/20261206000000_init.sql` y ejecútalo.
+3. En Supabase, abre *SQL Editor* y ejecuta, en este orden, el contenido de:
+   - `supabase/migrations/20261206000000_init.sql`
+   - `supabase/migrations/20261207000000_social.sql`
 4. Crea un archivo `env.json` en la raíz (no se sube a GitHub):
 
    ```json
@@ -57,6 +59,18 @@ cumpla `MusicSource` y se cambia en `music_providers.dart`.
 
 Sin `SUPABASE_URL` la app abre sin pedir cuenta y guarda Favoritos, listas e
 historial solo en el dispositivo (útil para probar la parte de música). Sin `YOUTUBE_API_KEY` las listas de canciones muestran un aviso.
+
+## Sección Social
+
+Necesita Supabase y una cuenta. Para probarla entre tú y tu hermana: creen
+cada uno su cuenta, búsquense con el ícono de personas en Social y síganse.
+
+- **Historias** (duran 24 h) y **publicaciones** con foto o color, texto y una
+  canción. Al tocar la canción se abren opciones para reproducirla.
+- **Feed**: publicaciones de quienes sigues + "Sugerido para ti", basado en
+  los artistas que más escuchas.
+- **Mensajes** 1 a 1 en tiempo real; se pueden enviar canciones.
+- **Perfil** con canción del momento, seguidores y publicaciones.
 
 ## Límites de YouTube
 

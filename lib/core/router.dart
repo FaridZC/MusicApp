@@ -9,7 +9,12 @@ import '../features/auth/login_screen.dart';
 import '../features/music/player/player_ui.dart';
 import '../features/music/presentation/music_screens.dart';
 import '../features/settings/settings_screen.dart';
+import '../features/social/data/social_models.dart';
+import '../features/social/presentation/create_screen.dart';
+import '../features/social/presentation/messages_screens.dart';
+import '../features/social/presentation/profile_screens.dart';
 import '../features/social/presentation/social_screens.dart';
+import '../features/social/presentation/story_viewer.dart';
 import '../shared/app_shell.dart';
 import 'config.dart';
 
@@ -37,6 +42,17 @@ GoRoute _page(String path, Widget child) =>
 StatefulShellBranch _branch(String path, Widget child) =>
     StatefulShellBranch(routes: [_page(path, child)]);
 
+/// Pantallas que muestran la barra inferior (el mini reproductor va encima).
+bool _hasNavBar(String path) =>
+    path == '/musica' ||
+    path.startsWith('/musica/') ||
+    const {
+      '/social',
+      '/social/mensajes',
+      '/social/crear',
+      '/social/perfil',
+    }.contains(path);
+
 final routerProvider = Provider<GoRouter>((ref) {
   final authRefresh = AppConfig.hasSupabase
       ? _StreamListenable(Supabase.instance.client.auth.onAuthStateChange)
@@ -60,14 +76,30 @@ final routerProvider = Provider<GoRouter>((ref) {
     routes: [
       _page('/login', const LoginScreen()),
       ShellRoute(
-        builder: (context, state, child) => PlayerHost(
-          hasNavBar:
-              state.uri.path.startsWith('/musica') ||
-              state.uri.path.startsWith('/social'),
-          child: child,
-        ),
+        builder: (context, state, child) =>
+            PlayerHost(hasNavBar: _hasNavBar(state.uri.path), child: child),
         routes: [
           _page('/ajustes', const SettingsScreen()),
+          _page('/social/buscar', const PeopleSearchScreen()),
+          _page('/social/perfil/editar', const EditProfileScreen()),
+          GoRoute(
+            path: '/social/u/:id',
+            builder: (_, state) =>
+                UserProfileScreen(userId: state.pathParameters['id']!),
+          ),
+          GoRoute(
+            path: '/social/mensajes/:id',
+            builder: (_, state) => ChatScreen(
+              conversationId: state.pathParameters['id']!,
+              other: state.extra as Profile?,
+            ),
+          ),
+          GoRoute(
+            path: '/historias/:index',
+            builder: (_, state) => StoryViewerScreen(
+              groupIndex: int.tryParse(state.pathParameters['index']!) ?? 0,
+            ),
+          ),
           StatefulShellRoute.indexedStack(
             builder: (context, state, shell) =>
                 AppShell(navigationShell: shell, destinations: _musicTabs),
@@ -98,7 +130,18 @@ final routerProvider = Provider<GoRouter>((ref) {
             branches: [
               _branch('/social', const SocialHomeScreen()),
               _branch('/social/mensajes', const MessagesScreen()),
-              _branch('/social/crear', const CreatePostScreen()),
+              StatefulShellBranch(
+                routes: [
+                  GoRoute(
+                    path: '/social/crear',
+                    builder: (_, state) => CreatePostScreen(
+                      key: ValueKey(state.uri.queryParameters['tipo']),
+                      startWithStory:
+                          state.uri.queryParameters['tipo'] == 'historia',
+                    ),
+                  ),
+                ],
+              ),
               _branch('/social/perfil', const ProfileScreen()),
             ],
           ),
