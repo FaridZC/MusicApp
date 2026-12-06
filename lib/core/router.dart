@@ -6,6 +6,7 @@ import 'package:material_ui/material_ui.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 
 import '../features/auth/login_screen.dart';
+import '../features/music/player/player_ui.dart';
 import '../features/music/presentation/music_screens.dart';
 import '../features/settings/settings_screen.dart';
 import '../features/social/presentation/social_screens.dart';
@@ -58,28 +59,49 @@ final routerProvider = Provider<GoRouter>((ref) {
     },
     routes: [
       _page('/login', const LoginScreen()),
-      _page('/ajustes', const SettingsScreen()),
-      StatefulShellRoute.indexedStack(
-        builder: (context, state, shell) => AppShell(
-          navigationShell: shell,
-          destinations: _musicTabs,
-          overlay: const MiniPlayer(),
+      ShellRoute(
+        builder: (context, state, child) => PlayerHost(
+          hasNavBar:
+              state.uri.path.startsWith('/musica') ||
+              state.uri.path.startsWith('/social'),
+          child: child,
         ),
-        branches: [
-          _branch('/musica', const MusicHomeScreen()),
-          _branch('/musica/rankings', const RankingsScreen()),
-          _branch('/musica/biblioteca', const LibraryScreen()),
-          _branch('/musica/buscar', const SearchScreen()),
-        ],
-      ),
-      StatefulShellRoute.indexedStack(
-        builder: (context, state, shell) =>
-            AppShell(navigationShell: shell, destinations: _socialTabs),
-        branches: [
-          _branch('/social', const SocialHomeScreen()),
-          _branch('/social/mensajes', const MessagesScreen()),
-          _branch('/social/crear', const CreatePostScreen()),
-          _branch('/social/perfil', const ProfileScreen()),
+        routes: [
+          _page('/ajustes', const SettingsScreen()),
+          StatefulShellRoute.indexedStack(
+            builder: (context, state, shell) =>
+                AppShell(navigationShell: shell, destinations: _musicTabs),
+            branches: [
+              _branch('/musica', const MusicHomeScreen()),
+              _branch('/musica/rankings', const RankingsScreen()),
+              StatefulShellBranch(
+                routes: [
+                  GoRoute(
+                    path: '/musica/biblioteca',
+                    builder: (_, _) => const LibraryScreen(),
+                    routes: [
+                      GoRoute(
+                        path: 'lista/:id',
+                        builder: (_, state) =>
+                            PlaylistScreen(id: state.pathParameters['id']!),
+                      ),
+                    ],
+                  ),
+                ],
+              ),
+              _branch('/musica/buscar', const SearchScreen()),
+            ],
+          ),
+          StatefulShellRoute.indexedStack(
+            builder: (context, state, shell) =>
+                AppShell(navigationShell: shell, destinations: _socialTabs),
+            branches: [
+              _branch('/social', const SocialHomeScreen()),
+              _branch('/social/mensajes', const MessagesScreen()),
+              _branch('/social/crear', const CreatePostScreen()),
+              _branch('/social/perfil', const ProfileScreen()),
+            ],
+          ),
         ],
       ),
     ],

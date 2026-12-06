@@ -39,7 +39,9 @@ class AppShell extends StatelessWidget {
               borderRadius: BorderRadius.circular(32),
               child: NavigationBar(
                 height: 68,
-                backgroundColor: scheme.surfaceContainer.withValues(alpha: 0.95),
+                backgroundColor: scheme.surfaceContainer.withValues(
+                  alpha: 0.95,
+                ),
                 selectedIndex: navigationShell.currentIndex,
                 onDestinationSelected: (i) => navigationShell.goBranch(
                   i,

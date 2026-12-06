@@ -10,7 +10,7 @@ import 'music_source.dart';
 /// Por eso los resultados se guardan en memoria unos minutos.
 class YoutubeMusicSource implements MusicSource {
   YoutubeMusicSource({required this.apiKey, http.Client? client})
-      : _client = client ?? http.Client();
+    : _client = client ?? http.Client();
 
   final String apiKey;
   final http.Client _client;
@@ -23,20 +23,17 @@ class YoutubeMusicSource implements MusicSource {
 
   @override
   MusicSourceCapabilities get capabilities => const MusicSourceCapabilities(
-        backgroundPlayback: false,
-        offlineDownloads: false,
-        requiresVisiblePlayer: true,
-      );
+    backgroundPlayback: false,
+    offlineDownloads: false,
+    requiresVisiblePlayer: true,
+  );
 
   @override
   Future<List<Track>> search(String query, {int limit = 20}) {
     final q = query.trim();
     if (q.isEmpty) return Future.value(const []);
     return _cached('search:$q:$limit', () async {
-      final ids = await _searchIds({
-        'q': q,
-        'maxResults': '$limit',
-      });
+      final ids = await _searchIds({'q': q, 'maxResults': '$limit'});
       return _videos(ids);
     });
   }

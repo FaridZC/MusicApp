@@ -33,17 +33,18 @@ class AppPalette {
     final surface = dark ? darkSurface : lightSurface;
     final text = dark ? darkText : lightText;
 
-    final scheme = ColorScheme.fromSeed(
-      seedColor: accent,
-      brightness: brightness,
-    ).copyWith(
-      primary: accent,
-      onPrimary: onAccent,
-      surface: background,
-      onSurface: text,
-      surfaceContainer: surface,
-      surfaceContainerHighest: surface,
-    );
+    final scheme =
+        ColorScheme.fromSeed(
+          seedColor: accent,
+          brightness: brightness,
+        ).copyWith(
+          primary: accent,
+          onPrimary: onAccent,
+          surface: background,
+          onSurface: text,
+          surfaceContainer: surface,
+          surfaceContainerHighest: surface,
+        );
 
     return ThemeData(
       useMaterial3: true,

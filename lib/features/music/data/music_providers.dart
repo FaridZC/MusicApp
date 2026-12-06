@@ -1,6 +1,14 @@
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import 'dart:math';
+
+import 'package:flutter/foundation.dart';
+
 import '../../../core/config.dart';
+import '../../auth/auth_providers.dart';
+import '../player/playback_engine.dart';
+import '../player/youtube_engine.dart';
+import 'library_repository.dart';
 import 'music_source.dart';
 import 'youtube_music_source.dart';
 
@@ -31,13 +39,114 @@ final searchResultsProvider = FutureProvider<List<Track>>((ref) {
   return ref.watch(musicSourceProvider).search(query);
 });
 
-/// Canción que está sonando ahora (el reproductor completo llega en el paso 3).
-final nowPlayingProvider = NotifierProvider<NowPlaying, Track?>(
-  NowPlaying.new,
+final libraryRepositoryProvider = Provider<LibraryRepository>((ref) {
+  if (!AppConfig.hasSupabase) return LocalLibraryRepository();
+  ref.watch(currentUserProvider); // nuevo repositorio al cambiar de cuenta
+  return SupabaseLibraryRepository(ref.watch(supabaseProvider));
+});
+
+final playbackEngineProvider = Provider<PlaybackEngine>((ref) {
+  final desktop =
+      !kIsWeb &&
+      (defaultTargetPlatform == TargetPlatform.windows ||
+          defaultTargetPlatform == TargetPlatform.linux);
+  final engine = desktop ? UnsupportedEngine() : YoutubeEngine();
+  ref.onDispose(engine.dispose);
+  return engine;
+});
+
+/// Dependencias del reproductor; se inyectan para poder probarlo.
+class PlayerDeps {
+  const PlayerDeps({
+    required this.engine,
+    required this.source,
+    this.onTrackStarted,
+    this.random,
+  });
+  final PlaybackEngine engine;
+  final MusicSource source;
+  final void Function(Track track)? onTrackStarted;
+  final Random? random;
+}
+
+/// Conecta el reproductor con la fuente, el motor y el historial.
+final playerDepsProvider = Provider<PlayerDeps>((ref) {
+  return PlayerDeps(
+    engine: ref.watch(playbackEngineProvider),
+    source: ref.watch(musicSourceProvider),
+    onTrackStarted: (track) async {
+      try {
+        await ref.read(libraryRepositoryProvider).recordPlay(track);
+        ref.invalidate(recentlyPlayedProvider);
+      } catch (_) {
+        // El historial no debe interrumpir la música.
+      }
+    },
+  );
+});
+
+final favoritesProvider = FutureProvider<List<Track>>(
+  (ref) => ref.watch(libraryRepositoryProvider).favorites(),
 );
 
-class NowPlaying extends Notifier<Track?> {
-  @override
-  Track? build() => null;
-  void play(Track track) => state = track;
+final isFavoriteProvider = FutureProvider.family<bool, Track>(
+  (ref, track) async =>
+      (await ref.watch(favoritesProvider.future)).contains(track),
+);
+
+final playlistsProvider = FutureProvider<List<Playlist>>(
+  (ref) => ref.watch(libraryRepositoryProvider).playlists(),
+);
+
+final playlistTracksProvider = FutureProvider.family<List<Track>, String>(
+  (ref, id) => ref.watch(libraryRepositoryProvider).playlistTracks(id),
+);
+
+final recentlyPlayedProvider = FutureProvider<List<Track>>(
+  (ref) => ref.watch(libraryRepositoryProvider).recentlyPlayed(),
+);
+
+/// Acciones de biblioteca que además refrescan las pantallas afectadas.
+class LibraryActions {
+  LibraryActions(this._ref);
+  final Ref _ref;
+  LibraryRepository get _repo => _ref.read(libraryRepositoryProvider);
+
+  Future<void> toggleFavorite(Track track) async {
+    final fav = await _ref.read(isFavoriteProvider(track).future);
+    await _repo.setFavorite(track, !fav);
+    _ref.invalidate(favoritesProvider);
+  }
+
+  Future<Playlist> createPlaylist(String name) async {
+    final p = await _repo.createPlaylist(name);
+    _ref.invalidate(playlistsProvider);
+    return p;
+  }
+
+  Future<void> renamePlaylist(String id, String name) async {
+    await _repo.renamePlaylist(id, name);
+    _ref.invalidate(playlistsProvider);
+  }
+
+  Future<void> deletePlaylist(String id) async {
+    await _repo.deletePlaylist(id);
+    _ref.invalidate(playlistsProvider);
+  }
+
+  Future<void> addToPlaylist(String id, Track track) async {
+    await _repo.addToPlaylist(id, track);
+    _ref
+      ..invalidate(playlistsProvider)
+      ..invalidate(playlistTracksProvider(id));
+  }
+
+  Future<void> removeFromPlaylist(String id, Track track) async {
+    await _repo.removeFromPlaylist(id, track);
+    _ref
+      ..invalidate(playlistsProvider)
+      ..invalidate(playlistTracksProvider(id));
+  }
 }
+
+final libraryActionsProvider = Provider<LibraryActions>(LibraryActions.new);
