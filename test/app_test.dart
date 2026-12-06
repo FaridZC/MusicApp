@@ -4,9 +4,11 @@ import 'package:material_ui/material_ui.dart';
 import 'package:music_app/features/music/data/music_providers.dart';
 import 'package:music_app/features/music/player/player_controller.dart';
 import 'package:music_app/features/music/player/player_ui.dart';
+import 'package:music_app/features/social/data/social_providers.dart';
 import 'package:music_app/main.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
+import 'fake_social.dart';
 import 'fakes.dart';
 
 void main() {
@@ -16,6 +18,7 @@ void main() {
     overrides: [
       playbackEngineProvider.overrideWithValue(FakeEngine()),
       musicSourceProvider.overrideWithValue(FakeSource(top: [track('a')])),
+      socialRepositoryProvider.overrideWithValue(FakeSocialRepository()),
     ],
     child: const MusicApp(),
   );
