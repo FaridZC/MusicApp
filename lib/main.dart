@@ -1,0 +1,35 @@
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:material_ui/material_ui.dart';
+import 'package:supabase_flutter/supabase_flutter.dart';
+
+import 'core/config.dart';
+import 'core/router.dart';
+import 'core/theme/theme_controller.dart';
+
+Future<void> main() async {
+  WidgetsFlutterBinding.ensureInitialized();
+  if (AppConfig.hasSupabase) {
+    await Supabase.initialize(
+      url: AppConfig.supabaseUrl,
+      publishableKey: AppConfig.supabaseKey,
+    );
+  }
+  runApp(const ProviderScope(child: MusicApp()));
+}
+
+class MusicApp extends ConsumerWidget {
+  const MusicApp({super.key});
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final palette = ref.watch(themeControllerProvider);
+    return MaterialApp.router(
+      title: 'Music App',
+      debugShowCheckedModeBanner: false,
+      theme: palette.toTheme(Brightness.light),
+      darkTheme: palette.toTheme(Brightness.dark),
+      themeMode: ThemeMode.system,
+      routerConfig: ref.watch(routerProvider),
+    );
+  }
+}
