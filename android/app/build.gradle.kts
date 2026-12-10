@@ -29,6 +29,13 @@ android {
         versionName = flutter.versionName
     }
 
+    lint {
+        // El análisis de lint de Android se cae al revisar el código Java de
+        // image_picker (error interno de lint, no de la app). Flutter ya
+        // revisa el código Dart con `flutter analyze`.
+        checkReleaseBuilds = false
+    }
+
     buildTypes {
         release {
             // TODO: Add your own signing config for the release build.
