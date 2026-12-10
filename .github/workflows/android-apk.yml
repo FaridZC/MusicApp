@@ -1,0 +1,57 @@
+name: APK de Android
+
+on:
+  push:
+    branches: [main, "claude/**"]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "17"
+
+      - uses: subosito/flutter-action@v2
+        with:
+          channel: stable
+          cache: true
+
+      - run: flutter pub get
+      - run: flutter analyze
+      - run: flutter test
+
+      # Las claves son opcionales: sin ellas la app abre igual (sin cuenta y
+      # sin canciones). Se configuran en Settings > Secrets and variables > Actions.
+      - name: Compilar APK
+        run: >
+          flutter build apk --release
+          --dart-define=SUPABASE_URL=${{ secrets.SUPABASE_URL }}
+          --dart-define=SUPABASE_PUBLISHABLE_KEY=${{ secrets.SUPABASE_PUBLISHABLE_KEY }}
+          --dart-define=YOUTUBE_API_KEY=${{ secrets.YOUTUBE_API_KEY }}
+
+      - name: Renombrar APK
+        run: mv build/app/outputs/flutter-apk/app-release.apk music-app.apk
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: music-app-apk
+          path: music-app.apk
+
+      # En main, publica el APK en "Releases" para descargarlo desde el celular.
+      - name: Publicar en Releases
+        if: github.ref == 'refs/heads/main'
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: build-${{ github.run_number }}
+          name: Music App (versión ${{ github.run_number }})
+          body: APK generado automáticamente desde main (${{ github.sha }}).
+          prerelease: true
+          files: music-app.apk
