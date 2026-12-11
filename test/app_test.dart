@@ -95,4 +95,25 @@ void main() {
     await tester.pumpAndSettle();
     expect(container.read(playerProvider).current, track('b'));
   });
+
+  testWidgets('modo oscuro con negro puro (OLED)', (tester) async {
+    await tester.pumpWidget(app());
+    await tester.pumpAndSettle();
+
+    await tester.tap(find.byTooltip('Ajustes').first);
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Oscuro'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Negro puro (OLED)'));
+    await tester.pumpAndSettle();
+
+    final theme = Theme.of(tester.element(find.text('Apariencia')));
+    expect(theme.brightness, Brightness.dark);
+    expect(theme.scaffoldBackgroundColor, const Color(0xFF000000));
+    expect(theme.colorScheme.primary, const Color(0xFFB5C96A));
+
+    final prefs = await SharedPreferences.getInstance();
+    expect(prefs.getString('theme_mode'), 'dark');
+    expect(prefs.getBool('pure_black'), isTrue);
+  });
 }

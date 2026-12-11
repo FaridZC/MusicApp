@@ -4,6 +4,7 @@ import 'package:supabase_flutter/supabase_flutter.dart';
 
 import 'core/config.dart';
 import 'core/router.dart';
+import 'core/theme/appearance_controller.dart';
 import 'core/theme/theme_controller.dart';
 
 Future<void> main() async {
@@ -23,12 +24,13 @@ class MusicApp extends ConsumerWidget {
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final palette = ref.watch(themeControllerProvider);
+    final look = ref.watch(appearanceProvider);
     return MaterialApp.router(
       title: 'Music App',
       debugShowCheckedModeBanner: false,
       theme: palette.toTheme(Brightness.light),
-      darkTheme: palette.toTheme(Brightness.dark),
-      themeMode: ThemeMode.system,
+      darkTheme: palette.toTheme(Brightness.dark, pureBlack: look.pureBlack),
+      themeMode: look.mode,
       routerConfig: ref.watch(routerProvider),
     );
   }

@@ -3,6 +3,7 @@ import 'package:material_ui/material_ui.dart';
 
 import '../../core/config.dart';
 import '../../core/theme/app_themes.dart';
+import '../../core/theme/appearance_controller.dart';
 import '../../core/theme/theme_controller.dart';
 import '../auth/auth_providers.dart';
 
@@ -12,6 +13,8 @@ class SettingsScreen extends ConsumerWidget {
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final current = ref.watch(themeControllerProvider);
+    final look = ref.watch(appearanceProvider);
+    final appearance = ref.read(appearanceProvider.notifier);
     final user = AppConfig.hasSupabase ? ref.watch(currentUserProvider) : null;
 
     return Scaffold(
@@ -19,9 +22,40 @@ class SettingsScreen extends ConsumerWidget {
       body: ListView(
         padding: const EdgeInsets.all(16),
         children: [
-          Text('Tema', style: Theme.of(context).textTheme.titleLarge),
-          const SizedBox(height: 4),
-          const Text('El modo claro u oscuro sigue al de tu dispositivo.'),
+          Text('Apariencia', style: Theme.of(context).textTheme.titleLarge),
+          const SizedBox(height: 12),
+          SegmentedButton<ThemeMode>(
+            segments: const [
+              ButtonSegment(
+                value: ThemeMode.system,
+                label: Text('Sistema'),
+                icon: Icon(Icons.brightness_auto),
+              ),
+              ButtonSegment(
+                value: ThemeMode.light,
+                label: Text('Claro'),
+                icon: Icon(Icons.light_mode_outlined),
+              ),
+              ButtonSegment(
+                value: ThemeMode.dark,
+                label: Text('Oscuro'),
+                icon: Icon(Icons.dark_mode_outlined),
+              ),
+            ],
+            selected: {look.mode},
+            onSelectionChanged: (v) => appearance.setMode(v.first),
+          ),
+          SwitchListTile(
+            contentPadding: EdgeInsets.zero,
+            title: const Text('Negro puro (OLED)'),
+            subtitle: const Text(
+              'En modo oscuro, el fondo es totalmente negro para ahorrar batería.',
+            ),
+            value: look.pureBlack,
+            onChanged: appearance.setPureBlack,
+          ),
+          const SizedBox(height: 24),
+          Text('Color', style: Theme.of(context).textTheme.titleLarge),
           const SizedBox(height: 16),
           Wrap(
             spacing: 12,
