@@ -27,10 +27,21 @@ class AppPalette {
   final Color lightSurface;
   final Color lightText;
 
-  ThemeData toTheme(Brightness brightness) {
+  /// Con [pureBlack] (solo en oscuro) el fondo es negro total para ahorrar
+  /// batería en pantallas OLED; las tarjetas conservan un leve tono del tema.
+  ThemeData toTheme(Brightness brightness, {bool pureBlack = false}) {
     final dark = brightness == Brightness.dark;
-    final background = dark ? darkBackground : lightBackground;
-    final surface = dark ? darkSurface : lightSurface;
+    final oled = dark && pureBlack;
+    final background = oled
+        ? const Color(0xFF000000)
+        : dark
+        ? darkBackground
+        : lightBackground;
+    final surface = oled
+        ? Color.lerp(darkSurface, const Color(0xFF000000), 0.45)!
+        : dark
+        ? darkSurface
+        : lightSurface;
     final text = dark ? darkText : lightText;
 
     final scheme =
