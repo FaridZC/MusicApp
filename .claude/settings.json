@@ -1,0 +1,14 @@
+{
+  "permissions": {
+    "deny": [
+      "Read(./build/**)",
+      "Read(./.dart_tool/**)",
+      "Read(./android/.gradle/**)",
+      "Read(./android/app/build/**)",
+      "Read(./**/Flutter/ephemeral/**)",
+      "Read(./ios/Pods/**)",
+      "Read(./macos/Pods/**)",
+      "Read(./coverage/**)"
+    ]
+  }
+}
