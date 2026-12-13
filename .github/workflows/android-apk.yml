@@ -12,9 +12,9 @@ jobs:
   build:
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v6
 
-      - uses: actions/setup-java@v4
+      - uses: actions/setup-java@v5
         with:
           distribution: temurin
           java-version: "21"
@@ -40,7 +40,7 @@ jobs:
       - name: Renombrar APK
         run: mv build/app/outputs/flutter-apk/app-release.apk music-app.apk
 
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v6
         with:
           name: music-app-apk
           path: music-app.apk
@@ -48,7 +48,7 @@ jobs:
       # En main, publica el APK en "Releases" para descargarlo desde el celular.
       - name: Publicar en Releases
         if: github.ref == 'refs/heads/main'
-        uses: softprops/action-gh-release@v2
+        uses: softprops/action-gh-release@v3
         with:
           tag_name: build-${{ github.run_number }}
           name: Music App (versión ${{ github.run_number }})
