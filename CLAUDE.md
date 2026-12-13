@@ -37,11 +37,11 @@ estado con **Riverpod**, rutas con **go_router**, backend **Supabase**, música 
 ### Música: datos
 | Archivo | Contenido |
 |---|---|
-| `features/music/data/music_source.dart` (82) | Modelo `Track`, `MusicSourceCapabilities`, contrato abstracto `MusicSource` |
+| `features/music/data/music_source.dart` (98) | Modelo `Track`, `MusicSourceCapabilities`, contrato abstracto `MusicSource`, `Artist`, `ArtistCatalog` |
 | `features/music/data/youtube_music_source.dart` (172) | `YoutubeMusicSource` (API oficial, solo web y rankings), `cleanTitle`, `cleanArtist`, `parseIsoDuration`, `MusicSourceException` |
-| `features/music/data/youtube_direct_source.dart` (160) | `YoutubeDirectSource`: "modo personal" sin API ni cuota (`youtube_explode_dart`), `audioUrl()` |
+| `features/music/data/youtube_direct_source.dart` (250) | `YoutubeDirectSource`: "modo personal" sin API ni cuota (`youtube_explode_dart`), artistas, `audioUrls()` (prueba varios clientes de YouTube + reserva 360p) |
 | `features/music/data/library_repository.dart` (373) | `Playlist`, `LibraryRepository` → `SupabaseLibraryRepository` (l. 58) y `LocalLibraryRepository` (l. 239, sin cuenta); favoritos, listas, historial |
-| `features/music/data/music_providers.dart` (170) | Providers: `backgroundAudioProvider`, `musicSourceProvider` (**aquí se cambia la fuente**: directa en móvil, API en web), `topTracksProvider`, `searchQuery/ResultsProvider`, `libraryRepositoryProvider`, `playbackEngineProvider`, favoritos/listas/recientes, `LibraryActions` |
+| `features/music/data/music_providers.dart` (170) | Providers: `backgroundAudioProvider`, `musicSourceProvider` (**aquí se cambia la fuente**: directa en móvil, API en web), `topTracksProvider`, `searchQuery/ResultsProvider`, `artistResultsProvider`, `artistTracksProvider`, `libraryRepositoryProvider`, `playbackEngineProvider`, favoritos/listas/recientes, `LibraryActions` |
 
 ### Música: reproductor
 | Archivo | Contenido |
@@ -55,7 +55,7 @@ estado con **Riverpod**, rutas con **go_router**, backend **Supabase**, música 
 ### Música: pantallas
 | Archivo | Contenido |
 |---|---|
-| `features/music/presentation/music_screens.dart` (498) | `MusicHomeScreen` (l. 23), `RankingsScreen` (l. 177), `LibraryScreen` (l. 198), `PlaylistScreen` (l. 260), `SearchScreen` (l. 397), `_TrackList` |
+| `features/music/presentation/music_screens.dart` (498) | `MusicHomeScreen` (l. 23), `RankingsScreen` (l. 177), `LibraryScreen` (l. 198), `PlaylistScreen` (l. 260), `SearchScreen` (l. 397), `_ArtistRow`, `ArtistScreen`, `_TrackList` |
 | `features/music/presentation/music_widgets.dart` (348) | `formatDuration`, `Artwork`, `PlaylistCover`, `SectionTitle`, `TrackTile` (l. 112), `showTrackMenu` (l. 172), `showAddToPlaylist`, `askPlaylistName` |
 
 ### Social
@@ -79,7 +79,7 @@ estado con **Riverpod**, rutas con **go_router**, backend **Supabase**, música 
 ## Rutas (`core/router.dart`)
 
 Barra inferior (`StatefulShellBranch`): `/musica`, `/musica/rankings`,
-`/musica/biblioteca` (+ `lista/:id`), `/musica/buscar`, `/social`, `/social/crear`,
+`/musica/biblioteca` (+ `lista/:id`), `/musica/buscar` (+ `artista/:id`), `/social`, `/social/crear`,
 `/social/mensajes`, `/social/perfil`.
 Pantallas sueltas: `/login`, `/ajustes`, `/social/buscar`, `/social/perfil/editar`,
 `/social/u/:id`, `/social/mensajes/:id`, `/historias/:index`.

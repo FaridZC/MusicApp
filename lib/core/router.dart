@@ -121,7 +121,24 @@ final routerProvider = Provider<GoRouter>((ref) {
                   ),
                 ],
               ),
-              _branch('/musica/buscar', const SearchScreen()),
+              StatefulShellBranch(
+                routes: [
+                  GoRoute(
+                    path: '/musica/buscar',
+                    builder: (_, _) => const SearchScreen(),
+                    routes: [
+                      GoRoute(
+                        path: 'artista/:id',
+                        builder: (_, state) => ArtistScreen(
+                          id: state.pathParameters['id']!,
+                          name: state.uri.queryParameters['nombre'] ?? '',
+                          imageUrl: state.uri.queryParameters['foto'],
+                        ),
+                      ),
+                    ],
+                  ),
+                ],
+              ),
             ],
           ),
           StatefulShellRoute.indexedStack(

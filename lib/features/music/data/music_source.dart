@@ -80,3 +80,19 @@ abstract class MusicSource {
   /// Canciones parecidas a una dada; sirve para sugerencias del feed y la cola.
   Future<List<Track>> related(Track track, {int limit = 20});
 }
+
+/// Un artista (en YouTube, su canal).
+class Artist {
+  const Artist({required this.id, required this.name, this.imageUrl});
+  final String id;
+  final String name;
+  final String? imageUrl;
+}
+
+/// Fuentes que pueden buscar artistas y listar sus canciones.
+abstract interface class ArtistCatalog {
+  Future<List<Artist>> searchArtists(String query, {int limit = 6});
+
+  /// Canciones más populares del artista.
+  Future<List<Track>> artistTracks(String artistId, {int limit = 40});
+}

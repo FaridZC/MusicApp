@@ -13,7 +13,7 @@ import 'youtube_music_source.dart';
 ///
 /// No funciona en la web (el navegador bloquea estas peticiones), por eso
 /// allí se sigue usando [YoutubeMusicSource].
-class YoutubeDirectSource implements MusicSource {
+class YoutubeDirectSource implements MusicSource, ArtistCatalog {
   YoutubeDirectSource({yt.YoutubeExplode? client, this.charts})
     : _yt = client ?? yt.YoutubeExplode();
 
@@ -25,6 +25,7 @@ class YoutubeDirectSource implements MusicSource {
   final MusicSource? charts;
 
   final _cache = <String, (DateTime, List<Track>)>{};
+  final _artistCache = <String, (DateTime, List<Artist>)>{};
   static const _cacheTtl = Duration(minutes: 30);
 
   /// Se guarda como 'youtube' para que favoritos, listas y canciones
@@ -84,17 +85,100 @@ class YoutubeDirectSource implements MusicSource {
     });
   }
 
-  /// Enlace directo al audio de un video (dura unas horas).
-  Future<Uri> audioUrl(String videoId) async {
-    final manifest = await _yt.videos.streams.getManifest(videoId);
-    final audio = manifest.audioOnly;
-    if (audio.isEmpty) {
-      throw MusicSourceException('Este video no tiene audio disponible.');
+  @override
+  Future<List<Artist>> searchArtists(String query, {int limit = 6}) async {
+    final q = query.trim();
+    if (q.isEmpty) return const [];
+    final hit = _artistCache[q];
+    if (hit != null && DateTime.now().difference(hit.$1) < _cacheTtl) {
+      return hit.$2;
     }
-    // AAC (mp4) es el formato que mejor reproducen los Android antiguos.
-    final mp4 = audio.where((s) => s.container == yt.StreamContainer.mp4);
-    return (mp4.isNotEmpty ? mp4 : audio).withHighestBitrate().url;
+    final list = await _yt.search.searchContent(
+      q,
+      filter: yt.TypeFilters.channel,
+    );
+    final artists = list
+        .whereType<yt.SearchChannel>()
+        .map(
+          (c) => Artist(
+            id: c.id.value,
+            name: cleanArtist(c.name),
+            imageUrl: c.thumbnails.isEmpty
+                ? null
+                : _https(c.thumbnails.last.url.toString()),
+          ),
+        )
+        .take(limit)
+        .toList();
+    _artistCache[q] = (DateTime.now(), artists);
+    return artists;
   }
+
+  @override
+  Future<List<Track>> artistTracks(String artistId, {int limit = 40}) {
+    return _cached('artist:$artistId:$limit', () async {
+      List<yt.Video> videos;
+      try {
+        final page = await _yt.channels.getUploadsFromPage(
+          artistId,
+          videoSorting: yt.VideoSorting.popularity,
+        );
+        videos = page.toList();
+      } catch (_) {
+        // Si la página del canal cambia, usamos sus últimas subidas.
+        videos = await _yt.channels.getUploads(artistId).take(limit).toList();
+      }
+      return videos.where((v) => !v.isLive).map(_toTrack).take(limit).toList();
+    });
+  }
+
+  static String _https(String url) => url.startsWith('//') ? 'https:$url' : url;
+
+  /// Enlaces posibles del audio de un video, del mejor al de reserva.
+  ///
+  /// YouTube a veces rechaza (error 403) los enlaces que da a ciertos
+  /// "clientes", así que se prueban varios: el reproductor usa el primero
+  /// que abra. Los errores de cada intento se anotan en [errors].
+  /// Los enlaces duran unas horas.
+  Stream<Uri> audioUrls(String videoId, {List<String>? errors}) async* {
+    final seen = <Uri>{};
+    final muxed = <Uri>[];
+    for (final (name, clients) in _streamClients) {
+      final yt.StreamManifest manifest;
+      try {
+        manifest = await _yt.videos.streams.getManifest(
+          videoId,
+          ytClients: clients,
+        );
+      } catch (e) {
+        errors?.add('$name: ${'$e'.split('\n').first}');
+        continue;
+      }
+      final audio = manifest.audioOnly;
+      if (audio.isNotEmpty) {
+        // AAC (mp4) es el formato que mejor reproducen los Android antiguos.
+        final mp4 = audio.where((s) => s.container == yt.StreamContainer.mp4);
+        final best = (mp4.isNotEmpty ? mp4 : audio).withHighestBitrate().url;
+        if (seen.add(best)) yield best;
+      } else {
+        errors?.add('$name: sin audio');
+      }
+      // Video+audio en 360p: más pesado, pero YouTube casi nunca lo bloquea.
+      muxed.addAll(manifest.muxed.map((s) => s.url));
+    }
+    for (final url in muxed) {
+      if (seen.add(url)) yield url;
+    }
+  }
+
+  /// Clientes de YouTube que se prueban, en orden. `null` deja que la
+  /// librería elija (lo que sus autores recomiendan en cada versión).
+  static final _streamClients = <(String, List<yt.YoutubeApiClient>?)>[
+    ('androidVr', [yt.YoutubeApiClient.androidVr]),
+    ('auto', null),
+    ('ios', [yt.YoutubeApiClient.ios]),
+    ('tv', [yt.YoutubeApiClient.tv]),
+  ];
 
   void close() => _yt.close();
 
