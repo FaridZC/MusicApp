@@ -1,3 +1,4 @@
+import 'package:flutter/foundation.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
@@ -6,6 +7,8 @@ import 'core/config.dart';
 import 'core/router.dart';
 import 'core/theme/appearance_controller.dart';
 import 'core/theme/theme_controller.dart';
+import 'features/music/data/music_providers.dart';
+import 'features/music/player/audio_engine.dart';
 
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
@@ -15,7 +18,16 @@ Future<void> main() async {
       publishableKey: AppConfig.supabaseKey,
     );
   }
-  runApp(const ProviderScope(child: MusicApp()));
+  // En Android la música sigue con la pantalla apagada (modo personal).
+  final background = !kIsWeb && defaultTargetPlatform == TargetPlatform.android
+      ? await BackgroundAudio.start()
+      : null;
+  runApp(
+    ProviderScope(
+      overrides: [backgroundAudioProvider.overrideWithValue(background)],
+      child: const MusicApp(),
+    ),
+  );
 }
 
 class MusicApp extends ConsumerWidget {

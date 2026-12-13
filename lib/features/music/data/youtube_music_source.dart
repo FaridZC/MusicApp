@@ -93,8 +93,8 @@ class YoutubeMusicSource implements MusicSource {
         Track(
           source: id,
           sourceId: v['id'] as String,
-          title: _cleanTitle(v['snippet']['title'] as String),
-          artist: _cleanArtist(v['snippet']['channelTitle'] as String),
+          title: cleanTitle(v['snippet']['title'] as String),
+          artist: cleanArtist(v['snippet']['channelTitle'] as String),
           artworkUrl: _bestThumbnail(v['snippet']['thumbnails'] as Map),
           duration: parseIsoDuration(
             v['contentDetails']?['duration'] as String?,
@@ -140,20 +140,22 @@ class YoutubeMusicSource implements MusicSource {
     }
     return null;
   }
-
-  static String _cleanArtist(String channel) =>
-      channel.replaceAll(RegExp(r'\s*(- Topic|VEVO)$'), '').trim();
-
-  static String _cleanTitle(String title) => title
-      .replaceAll(
-        RegExp(
-          r'\s*[\(\[](official|oficial|video|audio|lyric|letra)[^\)\]]*[\)\]]',
-          caseSensitive: false,
-        ),
-        '',
-      )
-      .trim();
 }
+
+/// Quita " - Topic" y "VEVO" del nombre del canal.
+String cleanArtist(String channel) =>
+    channel.replaceAll(RegExp(r'\s*(- Topic|VEVO)$'), '').trim();
+
+/// Quita "(Official Video)", "[Letra]", etc. del título.
+String cleanTitle(String title) => title
+    .replaceAll(
+      RegExp(
+        r'\s*[\(\[](official|oficial|video|audio|lyric|letra)[^\)\]]*[\)\]]',
+        caseSensitive: false,
+      ),
+      '',
+    )
+    .trim();
 
 /// Convierte duraciones ISO 8601 de YouTube (p. ej. "PT3M45S").
 Duration? parseIsoDuration(String? iso) {

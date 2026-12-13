@@ -1,5 +1,6 @@
 package com.musicapp.music_app
 
-import io.flutter.embedding.android.FlutterActivity
+import com.ryanheise.audioservice.AudioServiceActivity
 
-class MainActivity : FlutterActivity()
+// AudioServiceActivity permite que la música siga sonando en segundo plano.
+class MainActivity : AudioServiceActivity()

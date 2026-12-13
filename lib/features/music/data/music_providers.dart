@@ -1,21 +1,34 @@
-import 'package:flutter_riverpod/flutter_riverpod.dart';
-
 import 'dart:math';
 
 import 'package:flutter/foundation.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../../core/config.dart';
 import '../../auth/auth_providers.dart';
+import '../player/audio_engine.dart';
 import '../player/playback_engine.dart';
 import '../player/youtube_engine.dart';
 import 'library_repository.dart';
 import 'music_source.dart';
+import 'youtube_direct_source.dart';
 import 'youtube_music_source.dart';
+
+/// Servicio de audio en segundo plano. Solo existe en Android; `main()` lo
+/// crea y lo pasa con `overrideWithValue`.
+final backgroundAudioProvider = Provider<BackgroundAudio?>((ref) => null);
 
 /// Fuente de música activa. Para cambiar de fuente basta con devolver otra
 /// implementación de [MusicSource] aquí.
+///
+/// En el celular (y escritorio) se usa el "modo personal": YouTube leído
+/// directamente, sin cuota. En la web el navegador no lo permite, así que
+/// allí se usa la API oficial.
 final musicSourceProvider = Provider<MusicSource>((ref) {
-  return YoutubeMusicSource(apiKey: AppConfig.youtubeApiKey);
+  final api = YoutubeMusicSource(apiKey: AppConfig.youtubeApiKey);
+  if (kIsWeb) return api;
+  final direct = YoutubeDirectSource(charts: AppConfig.hasYoutube ? api : null);
+  ref.onDispose(direct.close);
+  return direct;
 });
 
 final topTracksProvider = FutureProvider<List<Track>>((ref) {
@@ -46,6 +59,13 @@ final libraryRepositoryProvider = Provider<LibraryRepository>((ref) {
 });
 
 final playbackEngineProvider = Provider<PlaybackEngine>((ref) {
+  final background = ref.watch(backgroundAudioProvider);
+  final source = ref.watch(musicSourceProvider);
+  if (background != null && source is YoutubeDirectSource) {
+    final engine = AudioEngine(background, source.audioUrl);
+    ref.onDispose(engine.dispose);
+    return engine;
+  }
   final desktop =
       !kIsWeb &&
       (defaultTargetPlatform == TargetPlatform.windows ||

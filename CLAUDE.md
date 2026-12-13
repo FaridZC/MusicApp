@@ -38,15 +38,17 @@ estado con **Riverpod**, rutas con **go_router**, backend **Supabase**, música 
 | Archivo | Contenido |
 |---|---|
 | `features/music/data/music_source.dart` (82) | Modelo `Track`, `MusicSourceCapabilities`, contrato abstracto `MusicSource` |
-| `features/music/data/youtube_music_source.dart` (172) | `YoutubeMusicSource` (búsqueda, rankings), `parseIsoDuration`, `MusicSourceException` |
+| `features/music/data/youtube_music_source.dart` (172) | `YoutubeMusicSource` (API oficial, solo web y rankings), `cleanTitle`, `cleanArtist`, `parseIsoDuration`, `MusicSourceException` |
+| `features/music/data/youtube_direct_source.dart` (160) | `YoutubeDirectSource`: "modo personal" sin API ni cuota (`youtube_explode_dart`), `audioUrl()` |
 | `features/music/data/library_repository.dart` (373) | `Playlist`, `LibraryRepository` → `SupabaseLibraryRepository` (l. 58) y `LocalLibraryRepository` (l. 239, sin cuenta); favoritos, listas, historial |
-| `features/music/data/music_providers.dart` (152) | Providers: `musicSourceProvider` (**aquí se cambia la fuente**), `topTracksProvider`, `searchQuery/ResultsProvider`, `libraryRepositoryProvider`, `playbackEngineProvider`, favoritos/listas/recientes, `LibraryActions` |
+| `features/music/data/music_providers.dart` (170) | Providers: `backgroundAudioProvider`, `musicSourceProvider` (**aquí se cambia la fuente**: directa en móvil, API en web), `topTracksProvider`, `searchQuery/ResultsProvider`, `libraryRepositoryProvider`, `playbackEngineProvider`, favoritos/listas/recientes, `LibraryActions` |
 
 ### Música: reproductor
 | Archivo | Contenido |
 |---|---|
-| `features/music/player/playback_engine.dart` (27) | Contrato `PlaybackEngine`, `EngineStatus` |
-| `features/music/player/youtube_engine.dart` (125) | `YoutubeEngine`; `UnsupportedEngine` (Windows/Linux) |
+| `features/music/player/playback_engine.dart` (34) | Contrato `PlaybackEngine`, `EngineStatus`, `RemoteControls` |
+| `features/music/player/audio_engine.dart` (220) | `BackgroundAudio` (audio_service: segundo plano y notificación), `AudioEngine` (just_audio, solo audio) |
+| `features/music/player/youtube_engine.dart` (125) | `YoutubeEngine` (IFrame, web); `UnsupportedEngine` (Windows/Linux) |
 | `features/music/player/player_controller.dart` (303) | `PlaybackState`, `LoopMode`, `PlayerController` / `playerProvider`: cola, aleatorio, repetir, temporizador |
 | `features/music/player/player_ui.dart` (588) | `PlayerHost` (l. 20), `MiniPlayer` (l. 103), `FullPlayer` (l. 197), `showQueue` (l. 424), `showSleepTimer` (l. 501) |
 
@@ -87,6 +89,7 @@ Pantallas sueltas: `/login`, `/ajustes`, `/social/buscar`, `/social/perfil/edita
 - `supabase/migrations/`: SQL de tablas y permisos (`*_init.sql` música, `*_social.sql` social).
 - `test/`: pruebas; `fakes.dart` y `fake_social.dart` son dobles de prueba.
 - `.github/workflows/android-apk.yml`: compila el APK en GitHub Actions.
+- `.github/dependabot.yml`: PR diario si hay versión nueva de `youtube_explode_dart`.
 - `env.json` (no se sube): claves; ver README.
 
 ## Convenciones
