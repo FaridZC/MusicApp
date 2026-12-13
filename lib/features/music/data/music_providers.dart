@@ -4,12 +4,15 @@ import 'package:flutter/foundation.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../../core/config.dart';
+import '../../../core/messenger.dart';
 import '../../auth/auth_providers.dart';
 import '../player/audio_engine.dart';
+import '../player/hybrid_engine.dart';
 import '../player/playback_engine.dart';
 import '../player/youtube_engine.dart';
 import 'library_repository.dart';
 import 'music_source.dart';
+import 'newpipe_streams.dart';
 import 'youtube_direct_source.dart';
 import 'youtube_music_source.dart';
 
@@ -26,7 +29,10 @@ final backgroundAudioProvider = Provider<BackgroundAudio?>((ref) => null);
 final musicSourceProvider = Provider<MusicSource>((ref) {
   final api = YoutubeMusicSource(apiKey: AppConfig.youtubeApiKey);
   if (kIsWeb) return api;
-  final direct = YoutubeDirectSource(charts: AppConfig.hasYoutube ? api : null);
+  final direct = YoutubeDirectSource(
+    charts: AppConfig.hasYoutube ? api : null,
+    newPipe: NewPipeStreams.supported ? NewPipeStreams() : null,
+  );
   ref.onDispose(direct.close);
   return direct;
 });
@@ -65,14 +71,13 @@ final artistResultsProvider = FutureProvider<List<Artist>>((ref) async {
   }
 });
 
-final artistTracksProvider = FutureProvider.family<List<Track>, String>((
-  ref,
-  id,
-) {
-  final source = ref.watch(musicSourceProvider);
-  if (source is! ArtistCatalog) return const <Track>[];
-  return (source as ArtistCatalog).artistTracks(id);
-});
+/// Canciones de un artista: (id del canal, nombre).
+final artistTracksProvider =
+    FutureProvider.family<List<Track>, (String, String)>((ref, artist) {
+      final source = ref.watch(musicSourceProvider);
+      if (source is! ArtistCatalog) return const <Track>[];
+      return (source as ArtistCatalog).artistTracks(artist.$1, name: artist.$2);
+    });
 
 final libraryRepositoryProvider = Provider<LibraryRepository>((ref) {
   if (!AppConfig.hasSupabase) return LocalLibraryRepository();
@@ -84,7 +89,10 @@ final playbackEngineProvider = Provider<PlaybackEngine>((ref) {
   final background = ref.watch(backgroundAudioProvider);
   final source = ref.watch(musicSourceProvider);
   if (background != null && source is YoutubeDirectSource) {
-    final engine = AudioEngine(background, source.audioUrls);
+    final engine = HybridEngine(
+      audio: AudioEngine(background, source.audioLinks),
+      video: YoutubeEngine(),
+    );
     ref.onDispose(engine.dispose);
     return engine;
   }
@@ -149,46 +157,63 @@ final recentlyPlayedProvider = FutureProvider<List<Track>>(
 );
 
 /// Acciones de biblioteca que además refrescan las pantallas afectadas.
+/// Si algo falla, se avisa en pantalla (antes fallaba sin decir nada).
 class LibraryActions {
   LibraryActions(this._ref);
   final Ref _ref;
   LibraryRepository get _repo => _ref.read(libraryRepositoryProvider);
 
-  Future<void> toggleFavorite(Track track) async {
-    final fav = await _ref.read(isFavoriteProvider(track).future);
-    await _repo.setFavorite(track, !fav);
-    _ref.invalidate(favoritesProvider);
+  Future<T> _guard<T>(String what, Future<T> Function() action) async {
+    try {
+      return await action();
+    } catch (e) {
+      showAppMessage('No se pudo $what: $e');
+      rethrow;
+    }
   }
 
-  Future<Playlist> createPlaylist(String name) async {
-    final p = await _repo.createPlaylist(name);
-    _ref.invalidate(playlistsProvider);
-    return p;
-  }
+  Future<void> toggleFavorite(Track track) =>
+      _guard('guardar en Favoritos', () async {
+        final fav = await _ref.read(isFavoriteProvider(track).future);
+        await _repo.setFavorite(track, !fav);
+        _ref.invalidate(favoritesProvider);
+        showAppMessage(fav ? 'Quitada de Favoritos' : 'Agregada a Favoritos');
+      });
 
-  Future<void> renamePlaylist(String id, String name) async {
-    await _repo.renamePlaylist(id, name);
-    _ref.invalidate(playlistsProvider);
-  }
+  Future<Playlist> createPlaylist(String name) =>
+      _guard('crear la lista', () async {
+        final p = await _repo.createPlaylist(name);
+        _ref.invalidate(playlistsProvider);
+        return p;
+      });
 
-  Future<void> deletePlaylist(String id) async {
-    await _repo.deletePlaylist(id);
-    _ref.invalidate(playlistsProvider);
-  }
+  Future<void> renamePlaylist(String id, String name) =>
+      _guard('cambiar el nombre', () async {
+        await _repo.renamePlaylist(id, name);
+        _ref.invalidate(playlistsProvider);
+      });
 
-  Future<void> addToPlaylist(String id, Track track) async {
-    await _repo.addToPlaylist(id, track);
-    _ref
-      ..invalidate(playlistsProvider)
-      ..invalidate(playlistTracksProvider(id));
-  }
+  Future<void> deletePlaylist(String id) =>
+      _guard('eliminar la lista', () async {
+        await _repo.deletePlaylist(id);
+        _ref.invalidate(playlistsProvider);
+      });
 
-  Future<void> removeFromPlaylist(String id, Track track) async {
-    await _repo.removeFromPlaylist(id, track);
-    _ref
-      ..invalidate(playlistsProvider)
-      ..invalidate(playlistTracksProvider(id));
-  }
+  Future<void> addToPlaylist(String id, Track track) =>
+      _guard('agregar a la lista', () async {
+        await _repo.addToPlaylist(id, track);
+        _ref
+          ..invalidate(playlistsProvider)
+          ..invalidate(playlistTracksProvider(id));
+      });
+
+  Future<void> removeFromPlaylist(String id, Track track) =>
+      _guard('quitar de la lista', () async {
+        await _repo.removeFromPlaylist(id, track);
+        _ref
+          ..invalidate(playlistsProvider)
+          ..invalidate(playlistTracksProvider(id));
+      });
 }
 
 final libraryActionsProvider = Provider<LibraryActions>(LibraryActions.new);

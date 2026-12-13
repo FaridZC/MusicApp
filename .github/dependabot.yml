@@ -12,3 +12,13 @@ updates:
       - dependency-name: "youtube_explode_dart"
     commit-message:
       prefix: "Actualizar lector de YouTube"
+
+  # NewPipe Extractor (la librería de la app NewPipe), que da el audio.
+  - package-ecosystem: "gradle"
+    directory: "/android"
+    schedule:
+      interval: "daily"
+    allow:
+      - dependency-name: "com.github.teamnewpipe:NewPipeExtractor"
+    commit-message:
+      prefix: "Actualizar NewPipe Extractor"

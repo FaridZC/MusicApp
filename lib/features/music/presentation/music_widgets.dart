@@ -1,6 +1,8 @@
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
 
+import '../../../core/messenger.dart';
+
 import '../data/library_repository.dart';
 import '../data/music_providers.dart';
 import '../data/music_source.dart';
@@ -264,10 +266,7 @@ Future<void> showAddToPlaylist(
         Future<void> add(String id, String name) async {
           Navigator.of(sheet).pop();
           await ref.read(libraryActionsProvider).addToPlaylist(id, track);
-          if (context.mounted) {
-            ScaffoldMessenger.maybeOf(context)
-                ?.showSnackBar(SnackBar(content: Text('Agregada a "$name"')));
-          }
+          showAppMessage('Agregada a "$name"');
         }
 
         return SafeArea(

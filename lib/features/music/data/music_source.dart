@@ -94,5 +94,9 @@ abstract interface class ArtistCatalog {
   Future<List<Artist>> searchArtists(String query, {int limit = 6});
 
   /// Canciones más populares del artista.
-  Future<List<Track>> artistTracks(String artistId, {int limit = 40});
+  Future<List<Track>> artistTracks(
+    String artistId, {
+    String? name,
+    int limit = 40,
+  });
 }

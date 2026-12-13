@@ -1,3 +1,4 @@
+import 'package:flutter/foundation.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../data/music_source.dart';
@@ -31,4 +32,22 @@ abstract class PlaybackEngine {
 abstract interface class RemoteControls {
   /// +1 = siguiente, -1 = anterior.
   Stream<int> get remoteSkips;
+}
+
+/// Cómo se reproduce una canción: solo sonido o con video.
+enum MediaMode { audio, video }
+
+/// Motores que pueden alternar entre audio y video ([HybridEngine]).
+abstract interface class MediaModeSwitch {
+  /// Modo actual.
+  ValueListenable<MediaMode> get mode;
+
+  /// Qué modos funcionan para la canción actual. Si uno no funciona, su
+  /// botón se ve opaco y no hace nada.
+  ValueListenable<({bool audio, bool video})> get available;
+
+  /// Motivo si la canción no se puede reproducir de ninguna forma.
+  ValueListenable<String?> get problem;
+
+  Future<void> setMode(MediaMode mode);
 }

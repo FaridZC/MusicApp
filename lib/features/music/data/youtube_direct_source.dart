@@ -1,6 +1,7 @@
 import 'package:youtube_explode_dart/youtube_explode_dart.dart' as yt;
 
 import 'music_source.dart';
+import 'newpipe_streams.dart';
 import 'youtube_music_source.dart';
 
 /// "Modo personal": lee YouTube directamente, como hace NewPipe, sin la
@@ -14,8 +15,11 @@ import 'youtube_music_source.dart';
 /// No funciona en la web (el navegador bloquea estas peticiones), por eso
 /// allí se sigue usando [YoutubeMusicSource].
 class YoutubeDirectSource implements MusicSource, ArtistCatalog {
-  YoutubeDirectSource({yt.YoutubeExplode? client, this.charts})
+  YoutubeDirectSource({yt.YoutubeExplode? client, this.charts, this.newPipe})
     : _yt = client ?? yt.YoutubeExplode();
+
+  /// Extractor de NewPipe (solo Android). Es la vía principal para el audio.
+  final NewPipeStreams? newPipe;
 
   final yt.YoutubeExplode _yt;
 
@@ -115,34 +119,75 @@ class YoutubeDirectSource implements MusicSource, ArtistCatalog {
   }
 
   @override
-  Future<List<Track>> artistTracks(String artistId, {int limit = 40}) {
+  Future<List<Track>> artistTracks(
+    String artistId, {
+    String? name,
+    int limit = 40,
+  }) {
     return _cached('artist:$artistId:$limit', () async {
-      List<yt.Video> videos;
-      try {
-        final page = await _yt.channels.getUploadsFromPage(
-          artistId,
-          videoSorting: yt.VideoSorting.popularity,
-        );
-        videos = page.toList();
-      } catch (_) {
-        // Si la página del canal cambia, usamos sus últimas subidas.
-        videos = await _yt.channels.getUploads(artistId).take(limit).toList();
+      // La página del canal de YouTube cambió y ya no trae títulos ni
+      // duraciones; buscamos por el nombre del artista y dejamos primero
+      // lo subido por su canal.
+      final videos = <yt.Video>[];
+      if (name != null && name.isNotEmpty) {
+        videos.addAll(await _searchVideos(name, limit * 2));
       }
-      return videos.where((v) => !v.isLive).map(_toTrack).take(limit).toList();
+      final own = videos.where((v) => v.channelId.value == artistId).toList();
+      final picked = own.length >= 8
+          ? own
+          : [...own, ...videos.where((v) => !own.contains(v))];
+      if (picked.isEmpty) {
+        final uploads = await _yt.channels
+            .getUploads(artistId)
+            .take(limit)
+            .toList();
+        picked.addAll(uploads.where((v) => v.title.isNotEmpty));
+      }
+      return picked.map(_toTrack).take(limit).toList();
     });
   }
 
   static String _https(String url) => url.startsWith('//') ? 'https:$url' : url;
 
+  /// Lo que hay disponible para un video según NewPipe (audio y video).
+  /// Null si NewPipe no está (web/escritorio) o falló.
+  Future<StreamSet?> availableStreams(String videoId) async {
+    final np = newPipe;
+    if (np == null) return null;
+    try {
+      return await np.fetch(videoId);
+    } catch (_) {
+      return null;
+    }
+  }
+
   /// Enlaces posibles del audio de un video, del mejor al de reserva.
   ///
-  /// YouTube a veces rechaza (error 403) los enlaces que da a ciertos
-  /// "clientes", así que se prueban varios: el reproductor usa el primero
-  /// que abra. Los errores de cada intento se anotan en [errors].
-  /// Los enlaces duran unas horas.
-  Stream<Uri> audioUrls(String videoId, {List<String>? errors}) async* {
+  /// Primero NewPipe Extractor (lo que usa la app NewPipe). Si falla, la
+  /// librería en Dart con varios "clientes" de YouTube. Como último recurso,
+  /// video+audio en 360p (solo se escucha el sonido). El reproductor usa el
+  /// primero que abra; los errores de cada intento se anotan en [errors].
+  Stream<MediaLink> audioLinks(
+    String videoId, {
+    List<String>? errors,
+    bool fresh = false,
+  }) async* {
     final seen = <Uri>{};
-    final muxed = <Uri>[];
+    final muxed = <MediaLink>[];
+    final np = newPipe;
+    if (np != null) {
+      if (fresh) np.forget(videoId);
+      try {
+        final set = await np.fetch(videoId);
+        for (final l in set.audio.take(3)) {
+          if (seen.add(l.url)) yield l;
+        }
+        // De menor a mayor calidad: gasta menos datos.
+        muxed.addAll(set.video.reversed);
+      } catch (e) {
+        errors?.add('NewPipe: ${'$e'.split('\n').first}');
+      }
+    }
     for (final (name, clients) in _streamClients) {
       final yt.StreamManifest manifest;
       try {
@@ -159,41 +204,36 @@ class YoutubeDirectSource implements MusicSource, ArtistCatalog {
         // AAC (mp4) es el formato que mejor reproducen los Android antiguos.
         final mp4 = audio.where((s) => s.container == yt.StreamContainer.mp4);
         final best = (mp4.isNotEmpty ? mp4 : audio).withHighestBitrate().url;
-        if (seen.add(best)) yield best;
-      } else {
-        errors?.add('$name: sin audio');
+        if (seen.add(best)) yield MediaLink(best, label: name);
       }
-      // Video+audio en 360p: más pesado, pero YouTube casi nunca lo bloquea.
-      muxed.addAll(manifest.muxed.map((s) => s.url));
+      muxed.addAll(manifest.muxed.map((s) => MediaLink(s.url, label: name)));
     }
-    for (final url in muxed) {
-      if (seen.add(url)) yield url;
+    for (final l in muxed) {
+      if (seen.add(l.url)) yield l;
     }
   }
 
-  /// Clientes de YouTube que se prueban, en orden. `null` deja que la
-  /// librería elija (lo que sus autores recomiendan en cada versión).
+  /// Clientes de youtube_explode_dart que se prueban si NewPipe falla.
   static final _streamClients = <(String, List<yt.YoutubeApiClient>?)>[
-    ('androidVr', [yt.YoutubeApiClient.androidVr]),
     ('auto', null),
-    ('ios', [yt.YoutubeApiClient.ios]),
-    ('tv', [yt.YoutubeApiClient.tv]),
+    ('androidVr', [yt.YoutubeApiClient.androidVr]),
   ];
 
   void close() => _yt.close();
 
-  Future<List<Track>> _search(String q, int limit) async {
+  Future<List<Track>> _search(String q, int limit) async =>
+      (await _searchVideos(q, limit)).map(_toTrack).toList();
+
+  Future<List<yt.Video>> _searchVideos(String q, int limit) async {
     try {
-      final tracks = <Track>[];
+      final videos = <yt.Video>[];
       yt.VideoSearchList? page = await _yt.search.search(q);
-      while (page != null && tracks.length < limit) {
-        tracks.addAll(
-          page.where((v) => !v.isLive && v.duration != null).map(_toTrack),
-        );
-        if (tracks.length >= limit || page.isEmpty) break;
+      while (page != null && videos.length < limit) {
+        videos.addAll(page.where((v) => !v.isLive && v.duration != null));
+        if (videos.length >= limit || page.isEmpty) break;
         page = await page.nextPage();
       }
-      return tracks.take(limit).toList();
+      return videos.take(limit).toList();
     } catch (e) {
       throw MusicSourceException('No se pudo buscar en YouTube: $e');
     }

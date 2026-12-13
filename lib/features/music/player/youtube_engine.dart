@@ -23,6 +23,15 @@ class YoutubeEngine implements PlaybackEngine {
         ),
       ) {
     _sub = _controller.stream.listen((v) {
+      if (v.hasError) {
+        error.value = switch (v.error) {
+          yt.YoutubeError.notEmbeddable ||
+          yt.YoutubeError.sameAsNotEmbeddable ||
+          yt.YoutubeError.sameAsNotEmbeddable2 =>
+            'El dueño de este video no permite verlo fuera de YouTube.',
+          _ => 'YouTube no pudo mostrar este video (${v.error.name}).',
+        };
+      }
       final s = switch (v.playerState) {
         yt.PlayerState.playing => EngineStatus.playing,
         yt.PlayerState.paused => EngineStatus.paused,
@@ -43,6 +52,9 @@ class YoutubeEngine implements PlaybackEngine {
   final _status = StreamController<EngineStatus>.broadcast();
   final _duration = StreamController<Duration>.broadcast();
 
+  /// Motivo por el que no se puede ver el video (null si va bien).
+  final error = ValueNotifier<String?>(null);
+
   @override
   Stream<EngineStatus> get status => _status.stream;
 
@@ -54,9 +66,22 @@ class YoutubeEngine implements PlaybackEngine {
   Stream<Duration> get duration => _duration.stream;
 
   @override
-  Future<void> load(Track track, {bool autoplay = true}) => autoplay
-      ? _controller.loadVideoById(videoId: track.sourceId)
-      : _controller.cueVideoById(videoId: track.sourceId);
+  Future<void> load(Track track, {bool autoplay = true, Duration? at}) {
+    error.value = null;
+    final start = (at?.inMilliseconds ?? 0) / 1000;
+    return autoplay
+        ? _controller.loadVideoById(
+            videoId: track.sourceId,
+            startSeconds: start,
+          )
+        : _controller.cueVideoById(
+            videoId: track.sourceId,
+            startSeconds: start,
+          );
+  }
+
+  /// Detiene el video (al pasar a modo audio).
+  Future<void> stop() => _controller.stopVideo();
 
   @override
   Future<void> play() => _controller.playVideo();
@@ -82,6 +107,7 @@ class YoutubeEngine implements PlaybackEngine {
   @override
   void dispose() {
     _sub.cancel();
+    error.dispose();
     _status.close();
     _duration.close();
     _controller.close();
