@@ -54,7 +54,7 @@ en la web: Data API v3 + `youtube_player_iframe`). UI y textos en español.
 | Archivo | Contenido |
 |---|---|
 | `features/music/player/playback_engine.dart` (55) | Contrato `PlaybackEngine` (`showsVideo`, `problem`), `EngineStatus`, `RemoteControls` (siguiente/anterior y corazón de la notificación) |
-| `features/music/player/audio_engine.dart` (380) | `BackgroundAudio` (audio_service: segundo plano y notificación con corazón · anterior · play · siguiente), `AudioEngine` (just_audio, solo audio; archivo local si está descargada) |
+| `features/music/player/audio_engine.dart` (380) | `BackgroundAudio` (audio_service: segundo plano y notificación: anterior · play · siguiente · corazón; vista pequeña con índices 0-2 por EMUI), `AudioEngine` (just_audio, solo audio; archivo local si está descargada) |
 | `features/music/player/youtube_engine.dart` (135) | `YoutubeEngine` (IFrame, web); `UnsupportedEngine` (Windows/Linux) |
 | `features/music/player/player_controller.dart` (340) | `PlaybackState`, `LoopMode`, `PlayerController` / `playerProvider`: cola, aleatorio, repetir, temporizador, `syncFavorite` |
 | `features/music/player/player_ui.dart` (1240) | `PlayerHost` (animación abrir/cerrar con resorte y arrastre, portada que viaja), `_AlbumArt`, `MiniPlayer`, `FullPlayer` (se acomoda al alto de la pantalla), `showQueue`, `showSleepTimer` (`_SleepTimerSheet`, pastillas y anillo) |
