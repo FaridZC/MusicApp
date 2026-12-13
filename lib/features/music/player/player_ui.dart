@@ -1,108 +1,316 @@
 import 'dart:math';
+import 'dart:ui' show lerpDouble;
 
+import 'package:flutter/physics.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
 
+import '../../../shared/app_sheet.dart';
+import '../data/artwork.dart';
+import '../data/download_repository.dart';
 import '../data/music_providers.dart';
+import '../data/music_source.dart';
 import '../presentation/music_widgets.dart';
-import 'playback_engine.dart';
 import 'player_controller.dart';
 
 const _panelMaxWidth = 480.0;
 const _miniHeight = 64.0;
+const _miniArt = 48.0;
 const _navBarHeight = 68.0;
 
-/// Alto aproximado de todo lo que no es video en el reproductor completo.
-const _fullPlayerChrome = 430.0;
+/// Alto mínimo de todo lo que no es portada en el reproductor completo
+/// (encabezado, título, barra, botones y fila inferior). Si la pantalla es
+/// baja, se achica la portada antes que apretar los botones.
+const _fullPlayerChrome = 56.0 + 16 + 360;
+
+/// Resorte de abrir y cerrar el reproductor.
+const _spring = SpringDescription(mass: 1, stiffness: 240, damping: 25);
 
 /// Envuelve toda la app: mantiene vivo un único reproductor (para que la
-/// música siga al cambiar de pantalla) y lo coloca en el mini reproductor o
-/// en la pantalla completa.
-class PlayerHost extends ConsumerWidget {
+/// música siga al cambiar de pantalla) y lo pasa del minirreproductor a la
+/// pantalla completa con una animación: la portada viaja a su lugar, el
+/// reproductor sube con efecto resorte y se puede bajar arrastrando.
+class PlayerHost extends ConsumerStatefulWidget {
   const PlayerHost({super.key, required this.child, required this.hasNavBar});
   final Widget child;
   final bool hasNavBar;
 
   @override
-  Widget build(BuildContext context, WidgetRef ref) {
-    final hasTrack = ref.watch(playerProvider.select((s) => s.current != null));
+  ConsumerState<PlayerHost> createState() => _PlayerHostState();
+}
+
+class _PlayerHostState extends ConsumerState<PlayerHost>
+    with SingleTickerProviderStateMixin {
+  /// 0 = minirreproductor, 1 = pantalla completa.
+  late final AnimationController _open = AnimationController(vsync: this);
+  double _dragSpace = 600;
+
+  @override
+  void initState() {
+    super.initState();
+    _open.value = ref.read(playerProvider).expanded ? 1 : 0;
+  }
+
+  @override
+  void dispose() {
+    _open.dispose();
+    super.dispose();
+  }
+
+  void _settle(bool expanded, {double velocity = 0}) {
+    _open.animateWith(
+      SpringSimulation(_spring, _open.value, expanded ? 1 : 0, velocity),
+    );
+  }
+
+  void _dragUpdate(DragUpdateDetails d) {
+    _open.stop();
+    _open.value = (_open.value - d.primaryDelta! / _dragSpace).clamp(0.0, 1.0);
+  }
+
+  void _dragEnd(DragEndDetails d) {
+    final v = -d.primaryVelocity! / _dragSpace;
+    final expand = v.abs() > 1.2 ? v > 0 : _open.value > 0.6;
+    final player = ref.read(playerProvider.notifier);
+    final was = ref.read(playerProvider).expanded;
+    expand ? player.expand() : player.collapse();
+    // Si el estado no cambió, el aviso de abajo no llega: volvemos aquí.
+    if (was == expand) _settle(expand, velocity: v);
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    ref.listen(playerProvider.select((s) => s.expanded), (_, expanded) {
+      if (expanded) HapticFeedback.selectionClick();
+      _settle(expanded);
+    });
+    final track = ref.watch(playerProvider.select((s) => s.current));
     final expanded = ref.watch(playerProvider.select((s) => s.expanded));
     final engine = ref.watch(playbackEngineProvider);
     final padding = MediaQuery.paddingOf(context);
+    final video = engine.showsVideo;
 
-    return LayoutBuilder(
-      builder: (context, box) {
-        final w = box.maxWidth;
-        final panelW = min(w, _panelMaxWidth);
-        final panelLeft = (w - panelW) / 2;
+    return PopScope(
+      canPop: !expanded,
+      onPopInvokedWithResult: (didPop, _) {
+        if (!didPop) ref.read(playerProvider.notifier).collapse();
+      },
+      child: LayoutBuilder(
+        builder: (context, box) {
+          final w = box.maxWidth;
+          final h = box.maxHeight;
+          _dragSpace = max(h * 0.8, 300);
+          final panelW = min(w, _panelMaxWidth);
+          final panelLeft = (w - panelW) / 2;
 
-        final miniBottom =
-            max(padding.bottom, 12.0) + (hasNavBar ? _navBarHeight + 8 : 0);
-        final miniLeft = 16.0 + (w > 700 ? (w - 700) / 2 : 0);
+          final miniBottom =
+              max(padding.bottom, 12.0) +
+              (widget.hasNavBar ? _navBarHeight + 8 : 0);
+          final miniLeft = 16.0 + (w > 700 ? (w - 700) / 2 : 0);
 
-        // El video se achica si la pantalla es baja (p. ej. horizontal).
-        final freeH = box.maxHeight - padding.vertical - _fullPlayerChrome;
-        final videoW = max(160.0, min(panelW - 48, freeH * 16 / 9));
-        final Rect video = expanded
-            ? Rect.fromLTWH(
-                panelLeft + (panelW - videoW) / 2,
-                padding.top + 72,
-                videoW,
-                videoW * 9 / 16,
-              )
-            : Rect.fromLTWH(
-                miniLeft + 8,
-                box.maxHeight - miniBottom - _miniHeight + 8,
-                (_miniHeight - 16) * 16 / 9,
-                _miniHeight - 16,
-              );
+          // Portada (o video) en la pantalla completa: se achica si la
+          // pantalla es baja.
+          final freeH = h - padding.vertical - _fullPlayerChrome;
+          final Rect full;
+          if (video) {
+            final vw = max(160.0, min(panelW - 48, freeH * 16 / 9));
+            full = Rect.fromLTWH(
+              panelLeft + (panelW - vw) / 2,
+              padding.top + 56 + 16,
+              vw,
+              vw * 9 / 16,
+            );
+          } else {
+            final side = min(panelW - 48, freeH).clamp(140.0, 560.0);
+            full = Rect.fromLTWH(
+              panelLeft + (panelW - side) / 2,
+              padding.top + 56 + 16,
+              side,
+              side,
+            );
+          }
+          final mini = Rect.fromLTWH(
+            miniLeft + 8,
+            h - miniBottom - _miniHeight + 8,
+            video ? _miniArt * 16 / 9 : _miniArt,
+            _miniArt,
+          );
 
-        return Stack(
-          children: [
-            child,
-            if (hasTrack && !expanded)
-              Positioned(
-                left: miniLeft,
-                right: miniLeft,
-                bottom: miniBottom,
-                height: _miniHeight,
-                child: const MiniPlayer(),
+          return Stack(
+            children: [
+              // La app de fondo se aleja y oscurece un poco al abrir.
+              AnimatedBuilder(
+                animation: _open,
+                child: widget.child,
+                builder: (context, child) {
+                  final t = _open.value;
+                  if (t == 0) return child!;
+                  return Transform.scale(
+                    scale: 1 - 0.06 * t,
+                    child: ClipRRect(
+                      borderRadius: BorderRadius.circular(24 * t),
+                      child: ColorFiltered(
+                        colorFilter: ColorFilter.mode(
+                          Colors.black.withValues(alpha: 0.35 * t),
+                          BlendMode.srcATop,
+                        ),
+                        child: child,
+                      ),
+                    ),
+                  );
+                },
               ),
-            if (hasTrack)
-              Positioned.fill(
-                child: IgnorePointer(
-                  ignoring: !expanded,
-                  child: AnimatedOpacity(
-                    opacity: expanded ? 1 : 0,
-                    duration: const Duration(milliseconds: 200),
-                    child: FullPlayer(
-                      videoHeight: video.height,
-                      panelWidth: panelW,
+              if (track != null)
+                AnimatedBuilder(
+                  animation: _open,
+                  builder: (context, child) {
+                    final t = _open.value;
+                    return Positioned(
+                      left: miniLeft,
+                      right: miniLeft,
+                      bottom: miniBottom,
+                      height: _miniHeight,
+                      child: IgnorePointer(
+                        ignoring: t > 0.05,
+                        child: Opacity(
+                          opacity: (1 - t * 2.5).clamp(0.0, 1.0),
+                          child: child,
+                        ),
+                      ),
+                    );
+                  },
+                  child: GestureDetector(
+                    onVerticalDragUpdate: _dragUpdate,
+                    onVerticalDragEnd: _dragEnd,
+                    child: MiniPlayer(artSpace: mini.width),
+                  ),
+                ),
+              if (track != null)
+                Positioned.fill(
+                  child: AnimatedBuilder(
+                    animation: _open,
+                    builder: (context, child) {
+                      final t = _open.value;
+                      return IgnorePointer(
+                        ignoring: !expanded,
+                        child: Opacity(
+                          opacity: Curves.easeOut.transform(
+                            (t * 1.6).clamp(0.0, 1.0),
+                          ),
+                          child: Transform.translate(
+                            offset: Offset(0, (1 - t) * h * 0.35),
+                            child: child,
+                          ),
+                        ),
+                      );
+                    },
+                    child: GestureDetector(
+                      onVerticalDragUpdate: _dragUpdate,
+                      onVerticalDragEnd: _dragEnd,
+                      child: FullPlayer(
+                        artHeight: full.height,
+                        panelWidth: panelW,
+                        reveal: _open,
+                      ),
                     ),
                   ),
                 ),
-              ),
-            if (hasTrack)
-              AnimatedPositioned.fromRect(
-                rect: video,
-                duration: const Duration(milliseconds: 250),
-                curve: Curves.easeOutCubic,
-                child: IgnorePointer(
-                  child: ClipRRect(
-                    borderRadius: BorderRadius.circular(expanded ? 16 : 8),
-                    child: engine.buildView(context),
-                  ),
+              if (track != null)
+                AnimatedBuilder(
+                  animation: _open,
+                  builder: (context, child) {
+                    final t = Curves.easeInOut.transform(_open.value);
+                    final r = Rect.lerp(mini, full, _open.value)!;
+                    return Positioned.fromRect(
+                      rect: r,
+                      child: IgnorePointer(
+                        child: video
+                            ? ClipRRect(
+                                borderRadius: BorderRadius.circular(
+                                  lerpDouble(8, 16, t)!,
+                                ),
+                                child: child,
+                              )
+                            : _AlbumArt(
+                                track: track,
+                                radius: lerpDouble(8, 16, t)!,
+                                openness: _open.value,
+                              ),
+                      ),
+                    );
+                  },
+                  child: video ? engine.buildView(context) : null,
                 ),
-              ),
+            ],
+          );
+        },
+      ),
+    );
+  }
+}
+
+/// Portada del álbum que viaja entre el minirreproductor y la pantalla
+/// completa. Cambia con un fundido al pasar de canción y se encoge un poco
+/// en pausa, como en Apple Music.
+class _AlbumArt extends ConsumerWidget {
+  const _AlbumArt({
+    required this.track,
+    required this.radius,
+    required this.openness,
+  });
+  final Track track;
+  final double radius;
+  final double openness;
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final url = ref.watch(trackArtworkProvider(track));
+    final playing = ref.watch(playerProvider.select((s) => s.isPlaying));
+    final scale = lerpDouble(1, playing ? 1 : 0.86, openness)!;
+    return AnimatedScale(
+      scale: scale,
+      duration: const Duration(milliseconds: 450),
+      curve: Curves.easeOutBack,
+      child: DecoratedBox(
+        decoration: BoxDecoration(
+          borderRadius: BorderRadius.circular(radius),
+          boxShadow: [
+            BoxShadow(
+              color: Colors.black.withValues(alpha: 0.25 * openness),
+              blurRadius: 28 * openness,
+              offset: Offset(0, 8 * openness),
+            ),
           ],
-        );
-      },
+        ),
+        child: LayoutBuilder(
+          builder: (context, box) => AnimatedSwitcher(
+            duration: const Duration(milliseconds: 350),
+            transitionBuilder: (child, anim) => FadeTransition(
+              opacity: anim,
+              child: ScaleTransition(
+                scale: Tween(begin: 0.96, end: 1.0).animate(anim),
+                child: child,
+              ),
+            ),
+            child: Artwork(
+              url,
+              key: ValueKey('${track.key}|$url'),
+              size: box.maxWidth,
+              radius: radius,
+            ),
+          ),
+        ),
+      ),
     );
   }
 }
 
 class MiniPlayer extends ConsumerWidget {
-  const MiniPlayer({super.key});
+  const MiniPlayer({super.key, this.artSpace = _miniArt});
+
+  /// Ancho de la portada (o video) que se dibuja encima, a la izquierda.
+  final double artSpace;
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
@@ -130,8 +338,8 @@ class MiniPlayer extends ConsumerWidget {
           children: [
             Row(
               children: [
-                // Espacio donde se dibuja el video de YouTube.
-                const SizedBox(width: 8 + (_miniHeight - 16) * 16 / 9 + 12),
+                // Espacio donde se dibuja la portada.
+                SizedBox(width: 8 + artSpace + 12),
                 Expanded(
                   child: Column(
                     mainAxisAlignment: MainAxisAlignment.center,
@@ -195,14 +403,33 @@ class MiniPlayer extends ConsumerWidget {
   }
 }
 
+/// Color principal de una portada, para teñir el fondo del reproductor.
+final _artColorProvider = FutureProvider.family<Color?, String>((
+  ref,
+  url,
+) async {
+  final scheme = await ColorScheme.fromImageProvider(
+    provider: artworkProvider(url, 120),
+    brightness: Brightness.dark,
+  );
+  return scheme.primary;
+});
+
 class FullPlayer extends ConsumerWidget {
   const FullPlayer({
     super.key,
-    required this.videoHeight,
+    required this.artHeight,
     required this.panelWidth,
+    this.reveal = kAlwaysCompleteAnimation,
   });
-  final double videoHeight;
+
+  /// Alto de la portada (o video), que se dibuja encima.
+  final double artHeight;
   final double panelWidth;
+
+  /// Avance de la apertura (0 a 1): título, barra y botones aparecen uno
+  /// tras otro.
+  final Animation<double> reveal;
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
@@ -211,17 +438,41 @@ class FullPlayer extends ConsumerWidget {
     if (track == null) return const SizedBox.shrink();
     final player = ref.read(playerProvider.notifier);
     final scheme = Theme.of(context).colorScheme;
+    final text = Theme.of(context).textTheme;
     final fav = ref.watch(isFavoriteProvider(track)).value ?? false;
     final maxMs = max(s.duration.inMilliseconds, 1).toDouble();
+    final art = ref.watch(trackArtworkProvider(track));
+    final tint = art == null ? null : ref.watch(_artColorProvider(art)).value;
+    final engine = ref.watch(playbackEngineProvider);
+    final downloads = ref.watch(downloadsProvider);
+    final canDownload = ref.watch(downloadsSupportedProvider);
+    final progress = downloads.progressOf(track);
+    final remaining = s.duration - s.position;
+
+    Widget reveal(double start, Widget child) =>
+        _Reveal(animation: this.reveal, start: start, child: child);
 
     return Material(
-      child: DecoratedBox(
-        decoration: BoxDecoration(
-          gradient: LinearGradient(
-            begin: Alignment.topCenter,
-            end: Alignment.bottomCenter,
-            colors: [scheme.primary.withValues(alpha: 0.25), scheme.surface],
+      child: TweenAnimationBuilder<Color?>(
+        tween: ColorTween(end: tint ?? scheme.primary),
+        duration: const Duration(milliseconds: 600),
+        builder: (context, color, child) => DecoratedBox(
+          decoration: BoxDecoration(
+            gradient: LinearGradient(
+              begin: Alignment.topCenter,
+              end: Alignment.bottomCenter,
+              colors: [
+                (color ?? scheme.primary).withValues(alpha: 0.45),
+                Color.alphaBlend(
+                  (color ?? scheme.primary).withValues(alpha: 0.12),
+                  scheme.surface,
+                ),
+                scheme.surface,
+              ],
+              stops: const [0, 0.55, 1],
+            ),
           ),
+          child: child,
         ),
         child: SafeArea(
           child: Center(
@@ -256,164 +507,254 @@ class FullPlayer extends ConsumerWidget {
                       ],
                     ),
                   ),
-                  // Espacio donde se dibuja el video de YouTube.
-                  SizedBox(height: 16 + videoHeight + 24),
-                  Padding(
-                    padding: const EdgeInsets.symmetric(horizontal: 24),
-                    child: Row(
+                  // Espacio donde se dibuja la portada (o el video).
+                  SizedBox(height: 16 + artHeight),
+                  // Lo demás se reparte el espacio que queda, sin apretarse.
+                  Expanded(
+                    child: Column(
+                      mainAxisAlignment: MainAxisAlignment.spaceEvenly,
                       children: [
-                        Expanded(
-                          child: Column(
-                            crossAxisAlignment: CrossAxisAlignment.start,
+                        reveal(
+                          0.35,
+                          Padding(
+                            padding: const EdgeInsets.fromLTRB(24, 8, 12, 0),
+                            child: Row(
+                              children: [
+                                Expanded(
+                                  child: Column(
+                                    crossAxisAlignment:
+                                        CrossAxisAlignment.start,
+                                    children: [
+                                      Text(
+                                        track.title,
+                                        maxLines: 2,
+                                        overflow: TextOverflow.ellipsis,
+                                        style: text.headlineSmall?.copyWith(
+                                          fontWeight: FontWeight.w800,
+                                        ),
+                                      ),
+                                      const SizedBox(height: 2),
+                                      Text(
+                                        track.artist,
+                                        maxLines: 1,
+                                        overflow: TextOverflow.ellipsis,
+                                        style: text.titleMedium?.copyWith(
+                                          color: scheme.onSurfaceVariant,
+                                        ),
+                                      ),
+                                      ValueListenableBuilder(
+                                        valueListenable: engine.problem,
+                                        builder: (context, problem, _) =>
+                                            problem == null
+                                            ? const SizedBox.shrink()
+                                            : Padding(
+                                                padding: const EdgeInsets.only(
+                                                  top: 6,
+                                                ),
+                                                child: Text(
+                                                  problem,
+                                                  maxLines: 3,
+                                                  overflow:
+                                                      TextOverflow.ellipsis,
+                                                  style: TextStyle(
+                                                    color: scheme.error,
+                                                    fontSize: 12,
+                                                  ),
+                                                ),
+                                              ),
+                                      ),
+                                    ],
+                                  ),
+                                ),
+                                IconButton(
+                                  tooltip: fav
+                                      ? 'Quitar de Favoritos'
+                                      : 'Agregar a Favoritos',
+                                  iconSize: 30,
+                                  icon: AnimatedSwitcher(
+                                    duration: const Duration(milliseconds: 250),
+                                    transitionBuilder: (c, a) =>
+                                        ScaleTransition(scale: a, child: c),
+                                    child: Icon(
+                                      fav
+                                          ? Icons.favorite
+                                          : Icons.favorite_border,
+                                      key: ValueKey(fav),
+                                      color: fav ? scheme.primary : null,
+                                    ),
+                                  ),
+                                  onPressed: () => ref
+                                      .read(libraryActionsProvider)
+                                      .toggleFavorite(track),
+                                ),
+                              ],
+                            ),
+                          ),
+                        ),
+                        reveal(
+                          0.45,
+                          Column(
                             children: [
-                              Text(
-                                track.title,
-                                maxLines: 2,
-                                overflow: TextOverflow.ellipsis,
-                                style: Theme.of(context).textTheme.headlineSmall
-                                    ?.copyWith(fontWeight: FontWeight.w800),
+                              Padding(
+                                padding: const EdgeInsets.symmetric(
+                                  horizontal: 12,
+                                ),
+                                child: SliderTheme(
+                                  data: SliderTheme.of(context).copyWith(
+                                    trackHeight: 5,
+                                    thumbShape: const RoundSliderThumbShape(
+                                      enabledThumbRadius: 7,
+                                    ),
+                                  ),
+                                  child: Slider(
+                                    value: s.position.inMilliseconds
+                                        .clamp(0, maxMs)
+                                        .toDouble(),
+                                    max: maxMs,
+                                    onChanged: (v) => player.seek(
+                                      Duration(milliseconds: v.round()),
+                                    ),
+                                  ),
+                                ),
                               ),
-                              Text(
-                                track.artist,
-                                style: Theme.of(context).textTheme.titleMedium,
+                              Padding(
+                                padding: const EdgeInsets.symmetric(
+                                  horizontal: 24,
+                                ),
+                                child: Row(
+                                  mainAxisAlignment:
+                                      MainAxisAlignment.spaceBetween,
+                                  children: [
+                                    Text(formatDuration(s.position)),
+                                    Text(
+                                      '-${formatDuration(remaining.isNegative ? Duration.zero : remaining)}',
+                                    ),
+                                  ],
+                                ),
                               ),
                             ],
                           ),
                         ),
-                        IconButton(
-                          tooltip: fav
-                              ? 'Quitar de Favoritos'
-                              : 'Agregar a Favoritos',
-                          iconSize: 30,
-                          icon: Icon(
-                            fav ? Icons.favorite : Icons.favorite_border,
-                            color: fav ? scheme.primary : null,
-                          ),
-                          onPressed: () => ref
-                              .read(libraryActionsProvider)
-                              .toggleFavorite(track),
-                        ),
-                      ],
-                    ),
-                  ),
-                  const SizedBox(height: 16),
-                  Padding(
-                    padding: const EdgeInsets.symmetric(horizontal: 12),
-                    child: Slider(
-                      value: s.position.inMilliseconds
-                          .clamp(0, maxMs)
-                          .toDouble(),
-                      max: maxMs,
-                      onChanged: (v) =>
-                          player.seek(Duration(milliseconds: v.round())),
-                    ),
-                  ),
-                  Padding(
-                    padding: const EdgeInsets.symmetric(horizontal: 24),
-                    child: Row(
-                      mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                      children: [
-                        Text(formatDuration(s.position)),
-                        Text(formatDuration(s.duration)),
-                      ],
-                    ),
-                  ),
-                  const SizedBox(height: 16),
-                  Row(
-                    mainAxisAlignment: MainAxisAlignment.spaceEvenly,
-                    children: [
-                      IconButton(
-                        tooltip: 'Aleatorio',
-                        icon: Icon(
-                          Icons.shuffle_rounded,
-                          color: s.shuffle ? scheme.primary : null,
-                        ),
-                        onPressed: player.toggleShuffle,
-                      ),
-                      IconButton(
-                        tooltip: 'Anterior',
-                        iconSize: 36,
-                        icon: const Icon(Icons.skip_previous_rounded),
-                        onPressed: player.previous,
-                      ),
-                      IconButton.filled(
-                        tooltip: s.isPlaying ? 'Pausar' : 'Reproducir',
-                        iconSize: 44,
-                        padding: const EdgeInsets.all(14),
-                        icon: s.isBuffering
-                            ? SizedBox.square(
-                                dimension: 44,
-                                child: Padding(
-                                  padding: const EdgeInsets.all(8),
-                                  child: CircularProgressIndicator(
-                                    strokeWidth: 3,
-                                    color: scheme.onPrimary,
-                                  ),
+                        reveal(
+                          0.55,
+                          Row(
+                            mainAxisAlignment: MainAxisAlignment.spaceEvenly,
+                            children: [
+                              IconButton(
+                                tooltip: 'Aleatorio',
+                                icon: Icon(
+                                  Icons.shuffle_rounded,
+                                  color: s.shuffle ? scheme.primary : null,
                                 ),
-                              )
-                            : Icon(
-                                s.isPlaying
-                                    ? Icons.pause_rounded
-                                    : Icons.play_arrow_rounded,
+                                onPressed: player.toggleShuffle,
                               ),
-                        onPressed: player.togglePlay,
-                      ),
-                      IconButton(
-                        tooltip: 'Siguiente',
-                        iconSize: 36,
-                        icon: const Icon(Icons.skip_next_rounded),
-                        onPressed: player.next,
-                      ),
-                      IconButton(
-                        tooltip: switch (s.repeat) {
-                          LoopMode.off => 'Repetir',
-                          LoopMode.all => 'Repetir todo',
-                          LoopMode.one => 'Repetir una',
-                        },
-                        icon: Icon(
-                          s.repeat == LoopMode.one
-                              ? Icons.repeat_one_rounded
-                              : Icons.repeat_rounded,
-                          color: s.repeat == LoopMode.off
-                              ? null
-                              : scheme.primary,
-                        ),
-                        onPressed: player.cycleRepeat,
-                      ),
-                    ],
-                  ),
-                  const Spacer(),
-                  if (ref.watch(playbackEngineProvider)
-                      case final MediaModeSwitch engine)
-                    Padding(
-                      padding: const EdgeInsets.only(bottom: 8),
-                      child: MediaModeToggle(engine: engine),
-                    ),
-                  Padding(
-                    padding: const EdgeInsets.only(bottom: 16),
-                    child: Row(
-                      mainAxisAlignment: MainAxisAlignment.spaceEvenly,
-                      children: [
-                        IconButton(
-                          tooltip: 'Agregar a una lista',
-                          icon: const Icon(Icons.playlist_add),
-                          onPressed: () =>
-                              showAddToPlaylist(context, ref, track),
-                        ),
-                        IconButton(
-                          tooltip: 'Temporizador de sueño',
-                          icon: Icon(
-                            s.hasSleepTimer
-                                ? Icons.bedtime
-                                : Icons.bedtime_outlined,
-                            color: s.hasSleepTimer ? scheme.primary : null,
+                              IconButton(
+                                tooltip: 'Anterior',
+                                iconSize: 40,
+                                icon: const Icon(Icons.skip_previous_rounded),
+                                onPressed: player.previous,
+                              ),
+                              IconButton.filled(
+                                tooltip: s.isPlaying ? 'Pausar' : 'Reproducir',
+                                iconSize: 44,
+                                padding: const EdgeInsets.all(16),
+                                icon: s.isBuffering
+                                    ? SizedBox.square(
+                                        dimension: 44,
+                                        child: Padding(
+                                          padding: const EdgeInsets.all(8),
+                                          child: CircularProgressIndicator(
+                                            strokeWidth: 3,
+                                            color: scheme.onPrimary,
+                                          ),
+                                        ),
+                                      )
+                                    : AnimatedSwitcher(
+                                        duration: const Duration(
+                                          milliseconds: 200,
+                                        ),
+                                        transitionBuilder: (c, a) =>
+                                            ScaleTransition(scale: a, child: c),
+                                        child: Icon(
+                                          s.isPlaying
+                                              ? Icons.pause_rounded
+                                              : Icons.play_arrow_rounded,
+                                          key: ValueKey(s.isPlaying),
+                                        ),
+                                      ),
+                                onPressed: player.togglePlay,
+                              ),
+                              IconButton(
+                                tooltip: 'Siguiente',
+                                iconSize: 40,
+                                icon: const Icon(Icons.skip_next_rounded),
+                                onPressed: player.next,
+                              ),
+                              IconButton(
+                                tooltip: switch (s.repeat) {
+                                  LoopMode.off => 'Repetir',
+                                  LoopMode.all => 'Repetir todo',
+                                  LoopMode.one => 'Repetir una',
+                                },
+                                icon: Icon(
+                                  s.repeat == LoopMode.one
+                                      ? Icons.repeat_one_rounded
+                                      : Icons.repeat_rounded,
+                                  color: s.repeat == LoopMode.off
+                                      ? null
+                                      : scheme.primary,
+                                ),
+                                onPressed: player.cycleRepeat,
+                              ),
+                            ],
                           ),
-                          onPressed: () => showSleepTimer(context),
                         ),
-                        IconButton(
-                          tooltip: 'A continuación',
-                          icon: const Icon(Icons.queue_music),
-                          onPressed: () => showQueue(context),
+                        reveal(
+                          0.65,
+                          Padding(
+                            padding: const EdgeInsets.only(bottom: 8),
+                            child: Row(
+                              mainAxisAlignment: MainAxisAlignment.spaceEvenly,
+                              children: [
+                                IconButton(
+                                  tooltip: 'Agregar a una lista',
+                                  icon: const Icon(Icons.playlist_add_rounded),
+                                  onPressed: () =>
+                                      showAddToPlaylist(context, ref, track),
+                                ),
+                                if (canDownload)
+                                  _DownloadButton(
+                                    downloaded: downloads.has(track),
+                                    progress: progress,
+                                    onPressed: () {
+                                      final d = ref.read(
+                                        downloadsProvider.notifier,
+                                      );
+                                      downloads.has(track)
+                                          ? d.remove(track)
+                                          : d.download(track);
+                                    },
+                                  ),
+                                IconButton(
+                                  tooltip: 'Temporizador de sueño',
+                                  icon: Icon(
+                                    s.hasSleepTimer
+                                        ? Icons.bedtime
+                                        : Icons.bedtime_outlined,
+                                    color: s.hasSleepTimer
+                                        ? scheme.primary
+                                        : null,
+                                  ),
+                                  onPressed: () => showSleepTimer(context),
+                                ),
+                                IconButton(
+                                  tooltip: 'A continuación',
+                                  icon: const Icon(Icons.queue_music_rounded),
+                                  onPressed: () => showQueue(context),
+                                ),
+                              ],
+                            ),
+                          ),
                         ),
                       ],
                     ),
@@ -428,145 +769,410 @@ class FullPlayer extends ConsumerWidget {
   }
 }
 
-/// Botón para alternar entre escuchar solo el audio o ver el video.
-/// Si la canción solo funciona de una forma, la otra se ve opaca y no hace
-/// nada.
-class MediaModeToggle extends StatelessWidget {
-  const MediaModeToggle({super.key, required this.engine});
-  final MediaModeSwitch engine;
+/// Aparece deslizándose hacia arriba cuando la apertura pasa de [start].
+class _Reveal extends StatelessWidget {
+  const _Reveal({
+    required this.animation,
+    required this.start,
+    required this.child,
+  });
+  final Animation<double> animation;
+  final double start;
+  final Widget child;
+
+  @override
+  Widget build(BuildContext context) => AnimatedBuilder(
+    animation: animation,
+    child: child,
+    builder: (context, child) {
+      final t = Curves.easeOutCubic.transform(
+        ((animation.value - start) / (1 - start)).clamp(0.0, 1.0),
+      );
+      return Opacity(
+        opacity: t,
+        child: Transform.translate(
+          offset: Offset(0, 24 * (1 - t)),
+          child: child,
+        ),
+      );
+    },
+  );
+}
+
+/// Descargar la canción: muestra el avance en un anillo.
+class _DownloadButton extends StatelessWidget {
+  const _DownloadButton({
+    required this.downloaded,
+    required this.progress,
+    required this.onPressed,
+  });
+  final bool downloaded;
+  final double? progress;
+  final VoidCallback onPressed;
 
   @override
   Widget build(BuildContext context) {
     final scheme = Theme.of(context).colorScheme;
-    return ListenableBuilder(
-      listenable: Listenable.merge([engine.mode, engine.available]),
-      builder: (context, _) {
-        final mode = engine.mode.value;
-        final ok = engine.available.value;
-        Widget option(MediaMode m, IconData icon, String label, bool enabled) {
-          final selected = mode == m;
-          return Opacity(
-            opacity: enabled ? 1 : 0.35,
-            child: Material(
-              color: selected ? scheme.primary : Colors.transparent,
-              borderRadius: BorderRadius.circular(20),
-              child: InkWell(
-                borderRadius: BorderRadius.circular(20),
-                onTap: enabled && !selected ? () => engine.setMode(m) : null,
-                child: Padding(
-                  padding: const EdgeInsets.symmetric(
-                    horizontal: 16,
-                    vertical: 8,
-                  ),
-                  child: Row(
-                    mainAxisSize: MainAxisSize.min,
-                    children: [
-                      Icon(
-                        icon,
-                        size: 18,
-                        color: selected ? scheme.onPrimary : scheme.onSurface,
-                      ),
-                      const SizedBox(width: 6),
-                      Text(
-                        label,
-                        style: TextStyle(
-                          fontWeight: FontWeight.w600,
-                          color: selected ? scheme.onPrimary : scheme.onSurface,
-                        ),
-                      ),
-                    ],
-                  ),
-                ),
-              ),
-            ),
-          );
-        }
-
-        return Container(
-          padding: const EdgeInsets.all(4),
-          decoration: BoxDecoration(
-            color: scheme.surfaceContainerHighest,
-            borderRadius: BorderRadius.circular(24),
+    if (progress != null) {
+      return IconButton(
+        tooltip: 'Descargando ${(progress! * 100).round()} %',
+        onPressed: null,
+        icon: SizedBox.square(
+          dimension: 22,
+          child: CircularProgressIndicator(
+            value: progress == 0 ? null : progress,
+            strokeWidth: 2.5,
           ),
-          child: Row(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              option(MediaMode.audio, Icons.headphones, 'Audio', ok.audio),
-              option(MediaMode.video, Icons.videocam, 'Video', ok.video),
-            ],
-          ),
-        );
-      },
+        ),
+      );
+    }
+    return IconButton(
+      tooltip: downloaded ? 'Quitar descarga' : 'Descargar',
+      icon: Icon(
+        downloaded ? Icons.download_done_rounded : Icons.download_rounded,
+        color: downloaded ? scheme.primary : null,
+      ),
+      onPressed: onPressed,
     );
   }
 }
 
 Future<void> showQueue(BuildContext context) {
-  return showModalBottomSheet<void>(
+  return showAppSheet<void>(
     context: context,
-    showDragHandle: true,
-    isScrollControlled: true,
+    scrollable: false,
+    height: 0.7,
     builder: (sheet) => Consumer(
       builder: (context, ref, _) {
         final s = ref.watch(playerProvider);
-        return SafeArea(
-          child: SizedBox(
-            height: MediaQuery.sizeOf(context).height * 0.75,
-            child: Column(
-              children: [
-                Padding(
-                  padding: const EdgeInsets.fromLTRB(16, 0, 16, 8),
-                  child: Row(
-                    children: [
-                      const Expanded(
-                        child: Text(
-                          'A continuación',
-                          style: TextStyle(
-                            fontSize: 22,
-                            fontWeight: FontWeight.w700,
-                          ),
+        final scheme = Theme.of(context).colorScheme;
+        return Column(
+          children: [
+            SheetHeader(
+              icon: Icons.queue_music_rounded,
+              title: 'A continuación',
+              subtitle: '${s.queue.length} canciones',
+            ),
+            Expanded(
+              child: ListView.builder(
+                padding: const EdgeInsets.only(bottom: 16),
+                itemCount: s.queue.length,
+                itemBuilder: (context, i) {
+                  final t = s.queue[i];
+                  final isCurrent = i == s.index;
+                  return StaggeredIn(
+                    index: i,
+                    child: Padding(
+                      padding: const EdgeInsets.symmetric(horizontal: 8),
+                      child: ListTile(
+                        shape: RoundedRectangleBorder(
+                          borderRadius: BorderRadius.circular(16),
                         ),
-                      ),
-                      Text('${s.queue.length} canciones'),
-                    ],
-                  ),
-                ),
-                Expanded(
-                  child: ListView.builder(
-                    itemCount: s.queue.length,
-                    itemBuilder: (context, i) {
-                      final t = s.queue[i];
-                      final isCurrent = i == s.index;
-                      return ListTile(
                         selected: isCurrent,
-                        selectedTileColor: Theme.of(context).colorScheme.primary
-                            .withValues(alpha: 0.12),
+                        selectedTileColor: scheme.primary.withValues(
+                          alpha: 0.14,
+                        ),
                         leading: Row(
                           mainAxisSize: MainAxisSize.min,
                           children: [
                             SizedBox(
                               width: 28,
                               child: isCurrent
-                                  ? const Icon(Icons.graphic_eq)
+                                  ? const Icon(Icons.graphic_eq_rounded)
                                   : Text(
                                       '${i + 1}',
                                       textAlign: TextAlign.center,
                                     ),
                             ),
                             const SizedBox(width: 8),
-                            Artwork(t.artworkUrl, size: 48),
+                            Artwork(
+                              ref.watch(trackArtworkProvider(t)),
+                              size: 48,
+                              radius: 8,
+                            ),
                           ],
                         ),
                         title: Text(
                           t.title,
                           maxLines: 1,
                           overflow: TextOverflow.ellipsis,
+                          style: const TextStyle(fontWeight: FontWeight.w600),
                         ),
                         subtitle: Text(t.artist, maxLines: 1),
                         onTap: () =>
                             ref.read(playerProvider.notifier).jumpTo(i),
-                      );
-                    },
+                      ),
+                    ),
+                  );
+                },
+              ),
+            ),
+          ],
+        );
+      },
+    ),
+  );
+}
+
+Future<void> showSleepTimer(BuildContext context) => showAppSheet<void>(
+  context: context,
+  builder: (sheet) => const _SleepTimerSheet(),
+);
+
+/// Temporizador de sueño: tarjeta con cuenta regresiva en un anillo y
+/// opciones en forma de pastillas, con los colores de la paleta.
+class _SleepTimerSheet extends ConsumerWidget {
+  const _SleepTimerSheet();
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final s = ref.watch(playerProvider);
+    final player = ref.read(playerProvider.notifier);
+    void close() => Navigator.of(context).pop();
+    void set(Duration d) {
+      player.setSleepTimer(d);
+      close();
+    }
+
+    Future<void> custom() async {
+      final t = await showTimePicker(
+        context: context,
+        initialTime: TimeOfDay.fromDateTime(
+          DateTime.now().add(const Duration(hours: 1)),
+        ),
+        helpText: 'Detener a las',
+      );
+      if (t == null) return;
+      final now = DateTime.now();
+      var at = DateTime(now.year, now.month, now.day, t.hour, t.minute);
+      if (!at.isAfter(now)) at = at.add(const Duration(days: 1));
+      set(at.difference(now));
+    }
+
+    final active = s.sleepTotal?.inMinutes;
+    return Column(
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        SheetHeader(
+          icon: Icons.bedtime_rounded,
+          title: 'Temporizador de sueño',
+          subtitle: s.hasSleepTimer ? 'Activo' : 'La música se detiene sola',
+        ),
+        if (s.sleepAt != null)
+          _Countdown(
+            at: s.sleepAt!,
+            total: s.sleepTotal ?? const Duration(minutes: 1),
+            onCancel: () {
+              player.cancelSleepTimer();
+              close();
+            },
+          )
+        else if (s.sleepAtEndOfTrack)
+          _ActiveCard(
+            icon: Icons.music_note_rounded,
+            text: 'Se detiene al terminar la canción',
+            onCancel: () {
+              player.cancelSleepTimer();
+              close();
+            },
+          ),
+        Padding(
+          padding: const EdgeInsets.fromLTRB(16, 4, 16, 0),
+          child: StaggeredIn(
+            index: 0,
+            child: _TimerPill(
+              icon: Icons.music_note_rounded,
+              label: 'Fin de la canción',
+              selected: s.sleepAtEndOfTrack,
+              wide: true,
+              onTap: () {
+                player.sleepAtEndOfTrack();
+                close();
+              },
+            ),
+          ),
+        ),
+        Padding(
+          padding: const EdgeInsets.fromLTRB(16, 10, 16, 0),
+          child: LayoutBuilder(
+            builder: (context, box) {
+              final w = (box.maxWidth - 20) / 3;
+              var i = 1;
+              return Wrap(
+                spacing: 10,
+                runSpacing: 10,
+                children: [
+                  for (final m in [15, 30, 45, 60, 90])
+                    SizedBox(
+                      width: w,
+                      child: StaggeredIn(
+                        index: i++,
+                        child: _TimerPill(
+                          label: '$m',
+                          caption: 'min',
+                          selected: active == m && s.sleepAt != null,
+                          onTap: () => set(Duration(minutes: m)),
+                        ),
+                      ),
+                    ),
+                  SizedBox(
+                    width: w,
+                    child: StaggeredIn(
+                      index: i++,
+                      child: _TimerPill(
+                        icon: Icons.edit_rounded,
+                        label: 'Hora',
+                        caption: 'personalizado',
+                        onTap: custom,
+                      ),
+                    ),
+                  ),
+                ],
+              );
+            },
+          ),
+        ),
+      ],
+    );
+  }
+}
+
+class _TimerPill extends StatelessWidget {
+  const _TimerPill({
+    required this.label,
+    required this.onTap,
+    this.caption,
+    this.icon,
+    this.selected = false,
+    this.wide = false,
+  });
+
+  final String label;
+  final String? caption;
+  final IconData? icon;
+  final bool selected;
+  final bool wide;
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    final scheme = Theme.of(context).colorScheme;
+    final fg = selected ? scheme.onPrimary : scheme.onSecondaryContainer;
+    return Material(
+      color: Colors.transparent,
+      borderRadius: BorderRadius.circular(22),
+      clipBehavior: Clip.antiAlias,
+      child: Ink(
+        decoration: BoxDecoration(
+          borderRadius: BorderRadius.circular(22),
+          gradient: selected
+              ? LinearGradient(colors: [scheme.primary, scheme.tertiary])
+              : null,
+          color: selected ? null : scheme.secondaryContainer,
+        ),
+        child: InkWell(
+          onTap: onTap,
+          child: SizedBox(
+            height: wide ? 60 : 80,
+            child: wide
+                ? Row(
+                    mainAxisAlignment: MainAxisAlignment.center,
+                    children: [
+                      if (icon != null) Icon(icon, color: fg),
+                      const SizedBox(width: 10),
+                      Text(
+                        label,
+                        style: TextStyle(
+                          color: fg,
+                          fontSize: 16,
+                          fontWeight: FontWeight.w700,
+                        ),
+                      ),
+                    ],
+                  )
+                : Column(
+                    mainAxisAlignment: MainAxisAlignment.center,
+                    children: [
+                      if (icon != null)
+                        Icon(icon, color: fg, size: 22)
+                      else
+                        Text(
+                          label,
+                          style: TextStyle(
+                            color: fg,
+                            fontSize: 26,
+                            fontWeight: FontWeight.w800,
+                            height: 1.1,
+                          ),
+                        ),
+                      Text(
+                        icon != null ? label : caption ?? '',
+                        style: TextStyle(
+                          color: fg.withValues(alpha: 0.8),
+                          fontSize: icon != null ? 14 : 12,
+                          fontWeight: icon != null
+                              ? FontWeight.w700
+                              : FontWeight.w500,
+                        ),
+                      ),
+                    ],
+                  ),
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+/// Cuenta regresiva del temporizador con un anillo de progreso.
+class _Countdown extends StatelessWidget {
+  const _Countdown({
+    required this.at,
+    required this.total,
+    required this.onCancel,
+  });
+  final DateTime at;
+  final Duration total;
+  final VoidCallback onCancel;
+
+  @override
+  Widget build(BuildContext context) {
+    final scheme = Theme.of(context).colorScheme;
+    return StreamBuilder<int>(
+      stream: Stream.periodic(const Duration(seconds: 1), (i) => i),
+      builder: (context, _) {
+        final left = at.difference(DateTime.now());
+        final rem = left.isNegative ? Duration.zero : left;
+        final frac = total.inSeconds == 0
+            ? 0.0
+            : (rem.inSeconds / total.inSeconds).clamp(0.0, 1.0);
+        final mm = rem.inMinutes.toString().padLeft(2, '0');
+        final ss = rem.inSeconds.remainder(60).toString().padLeft(2, '0');
+        return _ActiveCard(
+          onCancel: onCancel,
+          text:
+              'Se detiene a las ${TimeOfDay.fromDateTime(at).format(context)}',
+          ring: SizedBox.square(
+            dimension: 92,
+            child: Stack(
+              alignment: Alignment.center,
+              children: [
+                SizedBox.expand(
+                  child: CircularProgressIndicator(
+                    value: frac,
+                    strokeWidth: 8,
+                    strokeCap: StrokeCap.round,
+                    backgroundColor: scheme.primary.withValues(alpha: 0.15),
+                  ),
+                ),
+                Text(
+                  rem.inHours > 0
+                      ? '${rem.inHours}:${rem.inMinutes.remainder(60).toString().padLeft(2, '0')}'
+                      : '$mm:$ss',
+                  style: const TextStyle(
+                    fontSize: 20,
+                    fontWeight: FontWeight.w800,
+                    fontFeatures: [FontFeature.tabularFigures()],
                   ),
                 ),
               ],
@@ -574,95 +1180,58 @@ Future<void> showQueue(BuildContext context) {
           ),
         );
       },
-    ),
-  );
+    );
+  }
 }
 
-Future<void> showSleepTimer(BuildContext context) {
-  return showModalBottomSheet<void>(
-    context: context,
-    showDragHandle: true,
-    builder: (sheet) => Consumer(
-      builder: (context, ref, _) {
-        final s = ref.watch(playerProvider);
-        final player = ref.read(playerProvider.notifier);
-        void close() => Navigator.of(sheet).pop();
-        void set(Duration d) {
-          player.setSleepTimer(d);
-          close();
-        }
+class _ActiveCard extends StatelessWidget {
+  const _ActiveCard({
+    required this.text,
+    required this.onCancel,
+    this.icon,
+    this.ring,
+  });
+  final String text;
+  final IconData? icon;
+  final Widget? ring;
+  final VoidCallback onCancel;
 
-        return SafeArea(
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              ListTile(
-                leading: const Icon(Icons.bedtime_outlined),
-                title: const Text(
-                  'Temporizador de sueño',
-                  style: TextStyle(fontWeight: FontWeight.w700),
+  @override
+  Widget build(BuildContext context) {
+    final scheme = Theme.of(context).colorScheme;
+    return Container(
+      margin: const EdgeInsets.fromLTRB(16, 0, 16, 12),
+      padding: const EdgeInsets.all(16),
+      decoration: BoxDecoration(
+        color: scheme.primaryContainer.withValues(alpha: 0.6),
+        borderRadius: BorderRadius.circular(24),
+      ),
+      child: Row(
+        children: [
+          ring ?? Icon(icon, size: 32, color: scheme.onPrimaryContainer),
+          const SizedBox(width: 16),
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(
+                  text,
+                  style: TextStyle(
+                    fontWeight: FontWeight.w700,
+                    color: scheme.onPrimaryContainer,
+                  ),
                 ),
-                subtitle: s.sleepAt != null
-                    ? Text(
-                        'Se detiene a las '
-                        '${TimeOfDay.fromDateTime(s.sleepAt!).format(context)}',
-                      )
-                    : s.sleepAtEndOfTrack
-                    ? const Text('Se detiene al terminar la canción')
-                    : null,
-              ),
-              const Divider(),
-              ListTile(
-                leading: const Icon(Icons.music_note),
-                title: const Text('Fin de la canción'),
-                onTap: () {
-                  player.sleepAtEndOfTrack();
-                  close();
-                },
-              ),
-              for (final m in [15, 30, 45, 60, 90])
-                ListTile(
-                  leading: const Icon(Icons.timer_outlined),
-                  title: Text('$m min'),
-                  onTap: () => set(Duration(minutes: m)),
+                const SizedBox(height: 8),
+                FilledButton.tonalIcon(
+                  onPressed: onCancel,
+                  icon: const Icon(Icons.close_rounded),
+                  label: const Text('Cancelar'),
                 ),
-              ListTile(
-                leading: const Icon(Icons.edit_outlined),
-                title: const Text('Personalizado'),
-                onTap: () async {
-                  final t = await showTimePicker(
-                    context: context,
-                    initialTime: TimeOfDay.fromDateTime(
-                      DateTime.now().add(const Duration(hours: 1)),
-                    ),
-                    helpText: 'Detener a las',
-                  );
-                  if (t == null) return;
-                  final now = DateTime.now();
-                  var at = DateTime(
-                    now.year,
-                    now.month,
-                    now.day,
-                    t.hour,
-                    t.minute,
-                  );
-                  if (!at.isAfter(now)) at = at.add(const Duration(days: 1));
-                  set(at.difference(now));
-                },
-              ),
-              if (s.hasSleepTimer)
-                ListTile(
-                  leading: const Icon(Icons.close),
-                  title: const Text('Desactivar temporizador'),
-                  onTap: () {
-                    player.cancelSleepTimer();
-                    close();
-                  },
-                ),
-            ],
+              ],
+            ),
           ),
-        );
-      },
-    ),
-  );
+        ],
+      ),
+    );
+  }
 }

@@ -17,6 +17,21 @@ class FakeEngine implements PlaybackEngine, RemoteControls {
   @override
   Stream<int> get remoteSkips => skipsCtrl.stream;
 
+  final favoriteCtrl = StreamController<void>.broadcast(sync: true);
+  @override
+  Stream<void> get remoteFavorite => favoriteCtrl.stream;
+
+  /// Último estado del corazón pedido para la notificación.
+  bool? shownFavorite;
+  @override
+  void showFavorite(bool value) => shownFavorite = value;
+
+  @override
+  bool get showsVideo => false;
+
+  @override
+  final ValueNotifier<String?> problem = ValueNotifier(null);
+
   final statusCtrl = StreamController<EngineStatus>.broadcast(sync: true);
   final positionCtrl = StreamController<Duration>.broadcast(sync: true);
   final loaded = <Track>[];

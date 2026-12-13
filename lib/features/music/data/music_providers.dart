@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:math';
 
 import 'package:flutter/foundation.dart';
@@ -7,9 +8,11 @@ import '../../../core/config.dart';
 import '../../../core/messenger.dart';
 import '../../auth/auth_providers.dart';
 import '../player/audio_engine.dart';
-import '../player/hybrid_engine.dart';
 import '../player/playback_engine.dart';
+import '../player/player_controller.dart';
 import '../player/youtube_engine.dart';
+import 'artwork.dart';
+import 'download_repository.dart';
 import 'library_repository.dart';
 import 'music_source.dart';
 import 'newpipe_streams.dart';
@@ -71,6 +74,52 @@ final artistResultsProvider = FutureProvider<List<Artist>>((ref) async {
   }
 });
 
+/// Artistas de estilo parecido al primero que coincide con la búsqueda.
+final relatedArtistsProvider = FutureProvider<List<Artist>>((ref) async {
+  final query = ref.watch(searchQueryProvider);
+  final source = ref.watch(musicSourceProvider);
+  if (source is! YoutubeDirectSource || query.trim().isEmpty) return const [];
+  final artists = await ref.watch(artistResultsProvider.future);
+  final seed = artists.isEmpty ? query : artists.first.name;
+  try {
+    final shown = {for (final a in artists) a.name.toLowerCase()};
+    return (await source.relatedArtists(seed))
+        .where((a) => !shown.contains(a.name.toLowerCase()))
+        .toList();
+  } catch (_) {
+    return const [];
+  }
+});
+
+/// "Elegido para ti": la radio de lo último que escuchaste y de tus
+/// favoritos, mezclada y sin repetir lo que acabas de oír.
+final recommendationsProvider = FutureProvider<List<Track>>((ref) async {
+  final source = ref.watch(musicSourceProvider);
+  final repo = ref.watch(libraryRepositoryProvider);
+  final recent = await repo.recentlyPlayed(limit: 10);
+  final favs = await repo.favorites();
+  final seeds = <Track>{...recent.take(3), ...favs.take(2)}.toList();
+  if (seeds.isEmpty) return const [];
+  final lists = await Future.wait([
+    for (final s in seeds)
+      source.related(s, limit: 12).catchError((Object _) => <Track>[]),
+  ]);
+  final skip = {...recent.take(10)};
+  final out = <Track>[];
+  // Intercala: 1.ª de cada radio, luego 2.ª de cada una, etc.
+  for (var i = 0; out.length < 25; i++) {
+    var any = false;
+    for (final l in lists) {
+      if (i < l.length) {
+        any = true;
+        if (skip.add(l[i])) out.add(l[i]);
+      }
+    }
+    if (!any) break;
+  }
+  return out;
+});
+
 /// Canciones de un artista: (id del canal, nombre).
 final artistTracksProvider =
     FutureProvider.family<List<Track>, (String, String)>((ref, artist) {
@@ -89,9 +138,12 @@ final playbackEngineProvider = Provider<PlaybackEngine>((ref) {
   final background = ref.watch(backgroundAudioProvider);
   final source = ref.watch(musicSourceProvider);
   if (background != null && source is YoutubeDirectSource) {
-    final engine = HybridEngine(
-      audio: AudioEngine(background, source.audioLinks),
-      video: YoutubeEngine(),
+    // La app es para escuchar: solo audio, con la portada del álbum.
+    final engine = AudioEngine(
+      background,
+      source.audioLinks,
+      localFile: (t) => ref.read(downloadsProvider.notifier).localAudio(t),
+      artworkFor: (t) => ref.read(trackArtworkProvider(t)),
     );
     ref.onDispose(engine.dispose);
     return engine;
@@ -112,19 +164,27 @@ class PlayerDeps {
     required this.source,
     this.onTrackStarted,
     this.random,
+    this.isFavorite,
+    this.toggleFavorite,
   });
   final PlaybackEngine engine;
   final MusicSource source;
   final void Function(Track track)? onTrackStarted;
   final Random? random;
+
+  /// Para el corazón de la notificación.
+  final Future<bool> Function(Track track)? isFavorite;
+  final Future<void> Function(Track track)? toggleFavorite;
 }
 
 /// Conecta el reproductor con la fuente, el motor y el historial.
 final playerDepsProvider = Provider<PlayerDeps>((ref) {
+  final engine = ref.watch(playbackEngineProvider);
   return PlayerDeps(
-    engine: ref.watch(playbackEngineProvider),
+    engine: engine,
     source: ref.watch(musicSourceProvider),
     onTrackStarted: (track) async {
+      unawaited(_findBetterArtwork(ref, engine, track));
       try {
         await ref.read(libraryRepositoryProvider).recordPlay(track);
         ref.invalidate(recentlyPlayedProvider);
@@ -132,8 +192,37 @@ final playerDepsProvider = Provider<PlayerDeps>((ref) {
         // El historial no debe interrumpir la música.
       }
     },
+    isFavorite: (t) async =>
+        (await ref.read(favoritesProvider.future)).contains(t),
+    toggleFavorite: (t) => ref.read(libraryActionsProvider).toggleFavorite(t),
   );
 });
+
+/// Al sonar una canción, busca la portada del álbum en alta calidad
+/// (Deezer o Apple) una sola vez y la recuerda. Así también se actualizan
+/// las canciones viejas guardadas con la miniatura del video.
+Future<void> _findBetterArtwork(
+  Ref ref,
+  PlaybackEngine engine,
+  Track track,
+) async {
+  if (kIsWeb) return; // Esas fuentes no permiten pedirlas desde el navegador.
+  final overrides = ref.read(artworkOverridesProvider.notifier);
+  if (!overrides.known(track)) {
+    try {
+      await overrides.set(
+        track,
+        await ref.read(coverArtServiceProvider).find(track),
+      );
+    } catch (_) {
+      return;
+    }
+  }
+  final best = ref.read(trackArtworkProvider(track));
+  if (best != null && best != track.artworkUrl && engine is AudioEngine) {
+    engine.updateArtwork(track, best);
+  }
+}
 
 final favoritesProvider = FutureProvider<List<Track>>(
   (ref) => ref.watch(libraryRepositoryProvider).favorites(),
@@ -178,6 +267,8 @@ class LibraryActions {
         await _repo.setFavorite(track, !fav);
         _ref.invalidate(favoritesProvider);
         showAppMessage(fav ? 'Quitada de Favoritos' : 'Agregada a Favoritos');
+        // Actualiza el corazón de la notificación.
+        unawaited(_ref.read(playerProvider.notifier).syncFavorite());
       });
 
   Future<Playlist> createPlaylist(String name) =>

@@ -158,7 +158,10 @@ void main() {
   testWidgets('sin cuenta, Social muestra un aviso', (tester) async {
     await tester.pumpWidget(
       ProviderScope(
-        overrides: [playbackEngineProvider.overrideWithValue(FakeEngine())],
+        overrides: [
+          playbackEngineProvider.overrideWithValue(FakeEngine()),
+          musicSourceProvider.overrideWithValue(FakeSource()),
+        ],
         child: const MusicApp(),
       ),
     );

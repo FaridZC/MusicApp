@@ -1,5 +1,6 @@
 import 'dart:async';
 
+import 'package:flutter/foundation.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:youtube_player_iframe/youtube_player_iframe.dart' as yt;
 
@@ -96,6 +97,12 @@ class YoutubeEngine implements PlaybackEngine {
   );
 
   @override
+  bool get showsVideo => true;
+
+  @override
+  ValueListenable<String?> get problem => error;
+
+  @override
   Widget buildView(BuildContext context) => yt.YoutubePlayer(
     controller: _controller,
     aspectRatio: 16 / 9,
@@ -131,6 +138,11 @@ class UnsupportedEngine implements PlaybackEngine {
   Future<void> pause() async {}
   @override
   Future<void> seek(Duration position) async {}
+  static final _noProblem = ValueNotifier<String?>(null);
+  @override
+  bool get showsVideo => true;
+  @override
+  ValueListenable<String?> get problem => _noProblem;
   @override
   Widget buildView(BuildContext context) => const ColoredBox(
     color: Colors.black,

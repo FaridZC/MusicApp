@@ -24,6 +24,13 @@ abstract class PlaybackEngine {
   /// Vista del reproductor. Algunas fuentes (YouTube) exigen que se vea.
   Widget buildView(BuildContext context);
 
+  /// True si el motor muestra video (reproductor de YouTube en la web). Si
+  /// es false, el reproductor dibuja solo la portada cuadrada del álbum.
+  bool get showsVideo;
+
+  /// Motivo por el que no suena la canción actual (null si suena bien).
+  ValueListenable<String?> get problem;
+
   void dispose();
 }
 
@@ -32,22 +39,10 @@ abstract class PlaybackEngine {
 abstract interface class RemoteControls {
   /// +1 = siguiente, -1 = anterior.
   Stream<int> get remoteSkips;
-}
 
-/// Cómo se reproduce una canción: solo sonido o con video.
-enum MediaMode { audio, video }
+  /// Toques en el corazón (Favoritos) de la notificación.
+  Stream<void> get remoteFavorite;
 
-/// Motores que pueden alternar entre audio y video ([HybridEngine]).
-abstract interface class MediaModeSwitch {
-  /// Modo actual.
-  ValueListenable<MediaMode> get mode;
-
-  /// Qué modos funcionan para la canción actual. Si uno no funciona, su
-  /// botón se ve opaco y no hace nada.
-  ValueListenable<({bool audio, bool video})> get available;
-
-  /// Motivo si la canción no se puede reproducir de ninguna forma.
-  ValueListenable<String?> get problem;
-
-  Future<void> setMode(MediaMode mode);
+  /// Muestra el corazón de la notificación lleno (true) o vacío.
+  void showFavorite(bool value);
 }

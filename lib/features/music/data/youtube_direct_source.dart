@@ -1,12 +1,20 @@
+import 'dart:convert';
+
+import 'package:http/http.dart' as http;
 import 'package:youtube_explode_dart/youtube_explode_dart.dart' as yt;
 
+import 'artwork.dart';
 import 'music_source.dart';
 import 'newpipe_streams.dart';
 import 'youtube_music_source.dart';
 
 /// "Modo personal": lee YouTube directamente, como hace NewPipe, sin la
-/// YouTube Data API. No tiene cuota y los resultados son los mismos que en
-/// la búsqueda de YouTube.
+/// YouTube Data API ni cuota.
+///
+/// En Android busca en **YouTube Music con el filtro "Canciones"** (vía
+/// NewPipe): cada resultado es el audio oficial del disco con la portada
+/// del álbum, no el videoclip. Las recomendaciones salen de la "radio" de
+/// YouTube Music. En escritorio, sin NewPipe, se usa la búsqueda de videos.
 ///
 /// Usa la librería `youtube_explode_dart`. Si YouTube cambia algo y deja de
 /// funcionar, casi siempre basta con subir la versión de esa librería
@@ -15,8 +23,15 @@ import 'youtube_music_source.dart';
 /// No funciona en la web (el navegador bloquea estas peticiones), por eso
 /// allí se sigue usando [YoutubeMusicSource].
 class YoutubeDirectSource implements MusicSource, ArtistCatalog {
-  YoutubeDirectSource({yt.YoutubeExplode? client, this.charts, this.newPipe})
-    : _yt = client ?? yt.YoutubeExplode();
+  YoutubeDirectSource({
+    yt.YoutubeExplode? client,
+    this.charts,
+    this.newPipe,
+    http.Client? httpClient,
+  }) : _yt = client ?? yt.YoutubeExplode(),
+       _http = httpClient ?? http.Client();
+
+  final http.Client _http;
 
   /// Extractor de NewPipe (solo Android). Es la vía principal para el audio.
   final NewPipeStreams? newPipe;
@@ -48,7 +63,21 @@ class YoutubeDirectSource implements MusicSource, ArtistCatalog {
   Future<List<Track>> search(String query, {int limit = 20}) {
     final q = query.trim();
     if (q.isEmpty) return Future.value(const []);
-    return _cached('search:$q:$limit', () => _search(q, limit));
+    return _cached('search:$q:$limit', () async {
+      final np = newPipe;
+      if (np == null) return _search(q, limit);
+      try {
+        return (await np.musicSearch(q))
+            .map(_songTrack)
+            .nonNulls
+            .take(limit)
+            .toList();
+      } catch (e) {
+        throw MusicSourceException(
+          'No se pudo buscar en YouTube Music. Revisa tu conexión. ($e)',
+        );
+      }
+    });
   }
 
   @override
@@ -63,13 +92,37 @@ class YoutubeDirectSource implements MusicSource, ArtistCatalog {
         }
       }
       final country = _countryNames[region] ?? region;
-      return _search('top canciones $country ${DateTime.now().year}', limit);
+      final q = 'top canciones $country ${DateTime.now().year}';
+      final np = newPipe;
+      if (np != null) {
+        try {
+          final songs = (await np.musicSearch(q)).map(_songTrack).nonNulls;
+          if (songs.isNotEmpty) return songs.take(limit).toList();
+        } catch (_) {
+          // Seguimos con la búsqueda de videos.
+        }
+      }
+      return _search(q, limit);
     });
   }
 
   @override
   Future<List<Track>> related(Track track, {int limit = 20}) {
     return _cached('related:${track.key}:$limit', () async {
+      final np = newPipe;
+      if (np != null) {
+        try {
+          final radio = (await np.radio(track.sourceId))
+              .map(_songTrack)
+              .nonNulls
+              .where((t) => t != track)
+              .take(limit)
+              .toList();
+          if (radio.isNotEmpty) return radio;
+        } catch (_) {
+          // Sin radio, probamos con los videos relacionados.
+        }
+      }
       try {
         final video = await _yt.videos.get(track.sourceId);
         final list = await _yt.videos.getRelatedVideos(video);
@@ -96,6 +149,26 @@ class YoutubeDirectSource implements MusicSource, ArtistCatalog {
     final hit = _artistCache[q];
     if (hit != null && DateTime.now().difference(hit.$1) < _cacheTtl) {
       return hit.$2;
+    }
+    final np = newPipe;
+    if (np != null) {
+      try {
+        final found = [
+          for (final m in await np.musicSearch(q, filter: 'music_artists'))
+            if (m['id'] case final String id when id.startsWith('UC'))
+              Artist(
+                id: id,
+                name: cleanArtist(m['name'] as String? ?? ''),
+                imageUrl: _artistPhoto(m['thumb'] as String?),
+              ),
+        ].take(limit).toList();
+        if (found.isNotEmpty) {
+          _artistCache[q] = (DateTime.now(), found);
+          return found;
+        }
+      } catch (_) {
+        // Seguimos con la búsqueda de canales.
+      }
     }
     final list = await _yt.search.searchContent(
       q,
@@ -125,6 +198,20 @@ class YoutubeDirectSource implements MusicSource, ArtistCatalog {
     int limit = 40,
   }) {
     return _cached('artist:$artistId:$limit', () async {
+      final np = newPipe;
+      if (np != null && name != null && name.isNotEmpty) {
+        try {
+          final songs = (await np.musicSearch(name)).map(_songTrack).nonNulls;
+          final key = normalizeName(name);
+          final own = songs
+              .where((t) => normalizeName(t.artist).contains(key))
+              .toList();
+          final picked = own.length >= 5 ? own : songs.toList();
+          if (picked.isNotEmpty) return picked.take(limit).toList();
+        } catch (_) {
+          // Seguimos con la búsqueda de videos.
+        }
+      }
       // La página del canal de YouTube cambió y ya no trae títulos ni
       // duraciones; buscamos por el nombre del artista y dejamos primero
       // lo subido por su canal.
@@ -146,6 +233,60 @@ class YoutubeDirectSource implements MusicSource, ArtistCatalog {
       return picked.map(_toTrack).take(limit).toList();
     });
   }
+
+  /// Artistas de estilo parecido (lo que en otras apps sale como "Los fans
+  /// también escuchan"). Usa Deezer, que no pide clave. Sus ids empiezan con
+  /// `deezer:`; al abrirlos se buscan sus canciones por el nombre.
+  Future<List<Artist>> relatedArtists(String name, {int limit = 10}) async {
+    final q = name.trim();
+    if (q.isEmpty) return const [];
+    Future<Map<String, dynamic>> get(String path, Map<String, String> p) async {
+      final res = await _http
+          .get(Uri.https('api.deezer.com', path, p))
+          .timeout(const Duration(seconds: 8));
+      if (res.statusCode != 200) throw Exception('HTTP ${res.statusCode}');
+      return jsonDecode(res.body) as Map<String, dynamic>;
+    }
+
+    final found = await get('/search/artist', {'q': q, 'limit': '1'});
+    final first = (found['data'] as List?)?.cast<Map>().firstOrNull;
+    if (first == null) return const [];
+    final related = await get('/artist/${first['id']}/related', {
+      'limit': '$limit',
+    });
+    return [
+      for (final a in (related['data'] as List? ?? const []).cast<Map>())
+        Artist(
+          id: 'deezer:${a['id']}',
+          name: a['name'] as String? ?? '',
+          imageUrl:
+              a['picture_big'] as String? ?? a['picture_medium'] as String?,
+        ),
+    ].where((a) => a.name.isNotEmpty).toList();
+  }
+
+  /// Convierte un resultado de YouTube Music (ver [NewPipeStreams]) en
+  /// [Track], con la portada cuadrada del álbum.
+  Track? _songTrack(Map<String, dynamic> m) {
+    final vid = m['id'] as String?;
+    final title = m['title'] as String?;
+    if (vid == null || title == null) return null;
+    final thumb = m['thumb'] as String?;
+    final secs = (m['duration'] as num?)?.toInt() ?? -1;
+    return Track(
+      source: id,
+      sourceId: vid,
+      title: cleanTitle(title),
+      artist: cleanArtist(m['artist'] as String? ?? ''),
+      artworkUrl: thumb == null || thumb.contains('ytimg.com')
+          ? youtubeSongArt(vid)
+          : sizedArtwork(_https(thumb), 544),
+      duration: secs > 0 ? Duration(seconds: secs) : null,
+    );
+  }
+
+  static String? _artistPhoto(String? url) =>
+      url == null ? null : sizedArtwork(_https(url), 544);
 
   static String _https(String url) => url.startsWith('//') ? 'https:$url' : url;
 
@@ -219,7 +360,10 @@ class YoutubeDirectSource implements MusicSource, ArtistCatalog {
     ('androidVr', [yt.YoutubeApiClient.androidVr]),
   ];
 
-  void close() => _yt.close();
+  void close() {
+    _yt.close();
+    _http.close();
+  }
 
   Future<List<Track>> _search(String q, int limit) async =>
       (await _searchVideos(q, limit)).map(_toTrack).toList();

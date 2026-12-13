@@ -20,6 +20,7 @@ class PlaybackState {
     this.shuffle = false,
     this.repeat = LoopMode.off,
     this.sleepAt,
+    this.sleepTotal,
     this.sleepAtEndOfTrack = false,
     this.expanded = false,
   });
@@ -33,6 +34,9 @@ class PlaybackState {
   final bool shuffle;
   final LoopMode repeat;
   final DateTime? sleepAt;
+
+  /// Duración elegida para el temporizador (para dibujar el anillo).
+  final Duration? sleepTotal;
   final bool sleepAtEndOfTrack;
   final bool expanded;
 
@@ -51,6 +55,7 @@ class PlaybackState {
     bool? shuffle,
     LoopMode? repeat,
     DateTime? Function()? sleepAt,
+    Duration? Function()? sleepTotal,
     bool? sleepAtEndOfTrack,
     bool? expanded,
   }) => PlaybackState(
@@ -63,6 +68,7 @@ class PlaybackState {
     shuffle: shuffle ?? this.shuffle,
     repeat: repeat ?? this.repeat,
     sleepAt: sleepAt == null ? this.sleepAt : sleepAt(),
+    sleepTotal: sleepTotal == null ? this.sleepTotal : sleepTotal(),
     sleepAtEndOfTrack: sleepAtEndOfTrack ?? this.sleepAtEndOfTrack,
     expanded: expanded ?? this.expanded,
   );
@@ -94,7 +100,14 @@ class PlayerController extends Notifier<PlaybackState> {
         }),
       );
     if (engine case final RemoteControls remote) {
-      _subs.add(remote.remoteSkips.listen((d) => d > 0 ? next() : previous()));
+      _subs
+        ..add(remote.remoteSkips.listen((d) => d > 0 ? next() : previous()))
+        ..add(
+          remote.remoteFavorite.listen((_) async {
+            final t = state.current;
+            if (t != null) await _deps.toggleFavorite?.call(t);
+          }),
+        );
     }
     ref.onDispose(() {
       for (final s in _subs) {
@@ -241,23 +254,46 @@ class PlayerController extends Notifier<PlaybackState> {
     _sleepTimer = Timer(duration, _sleep);
     state = state.copyWith(
       sleepAt: () => DateTime.now().add(duration),
+      sleepTotal: () => duration,
       sleepAtEndOfTrack: false,
     );
   }
 
   void sleepAtEndOfTrack() {
     _sleepTimer?.cancel();
-    state = state.copyWith(sleepAt: () => null, sleepAtEndOfTrack: true);
+    state = state.copyWith(
+      sleepAt: () => null,
+      sleepTotal: () => null,
+      sleepAtEndOfTrack: true,
+    );
   }
 
   void cancelSleepTimer() {
     _sleepTimer?.cancel();
-    state = state.copyWith(sleepAt: () => null, sleepAtEndOfTrack: false);
+    state = state.copyWith(
+      sleepAt: () => null,
+      sleepTotal: () => null,
+      sleepAtEndOfTrack: false,
+    );
   }
 
   void _sleep() {
     _deps.engine.pause();
     cancelSleepTimer();
+  }
+
+  /// Pinta el corazón de la notificación según la canción actual.
+  Future<void> syncFavorite() async {
+    final t = state.current;
+    final engine = _deps.engine;
+    final check = _deps.isFavorite;
+    if (t == null || check == null || engine is! RemoteControls) return;
+    try {
+      final fav = await check(t);
+      if (state.current == t) (engine as RemoteControls).showFavorite(fav);
+    } catch (_) {
+      // Sin datos de favoritos el corazón queda como estaba.
+    }
   }
 
   // ───────── Vista ─────────
@@ -276,6 +312,7 @@ class PlayerController extends Notifier<PlaybackState> {
       isBuffering: true,
     );
     _deps.onTrackStarted?.call(track);
+    unawaited(syncFavorite());
     await _deps.engine.load(track);
   }
 
