@@ -4,6 +4,7 @@ import 'package:material_ui/material_ui.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 
 import 'core/config.dart';
+import 'core/crash_report.dart';
 import 'core/messenger.dart';
 import 'core/router.dart';
 import 'core/theme/appearance_controller.dart';
@@ -31,11 +32,25 @@ Future<void> main() async {
   );
 }
 
-class MusicApp extends ConsumerWidget {
+class MusicApp extends ConsumerStatefulWidget {
   const MusicApp({super.key});
 
   @override
-  Widget build(BuildContext context, WidgetRef ref) {
+  ConsumerState<MusicApp> createState() => _MusicAppState();
+}
+
+class _MusicAppState extends ConsumerState<MusicApp> {
+  @override
+  void initState() {
+    super.initState();
+    // Si la app se cerró de golpe la vez anterior, muestra el motivo.
+    WidgetsBinding.instance.addPostFrameCallback(
+      (_) => showLastCrash(ref.read(routerProvider)),
+    );
+  }
+
+  @override
+  Widget build(BuildContext context) {
     final palette = ref.watch(themeControllerProvider);
     final look = ref.watch(appearanceProvider);
     return MaterialApp.router(

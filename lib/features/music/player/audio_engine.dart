@@ -36,6 +36,10 @@ class BackgroundAudio extends BaseAudioHandler with SeekHandler {
         androidStopForegroundOnPause: false,
         // Ícono propio (nota musical) en vez del logo de Flutter.
         androidNotificationIcon: 'drawable/ic_stat_music',
+        // Portada reducida: algunas capas de Android (EMUI de Huawei) cierran
+        // la app si la notificación lleva una imagen muy grande (1000 px).
+        artDownscaleWidth: 400,
+        artDownscaleHeight: 400,
       ),
     );
   }

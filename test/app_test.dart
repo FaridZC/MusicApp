@@ -96,6 +96,33 @@ void main() {
     expect(container.read(playerProvider).current, track('b'));
   });
 
+  testWidgets('el menú de una canción sale centrado y encima de la barra', (
+    tester,
+  ) async {
+    await tester.pumpWidget(app());
+    await tester.pumpAndSettle();
+
+    final container = ProviderScope.containerOf(
+      tester.element(find.byType(MusicApp)),
+    );
+    await container.read(playerProvider.notifier).playTracks([track('b')]);
+    await tester.pumpAndSettle();
+
+    await tester.tap(find.text('Rankings'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byTooltip('Opciones').hitTestable().first);
+    await tester.pumpAndSettle();
+
+    // Centrado en la pantalla y no tapado por la barra ni el mini reproductor.
+    final screen = tester.getSize(find.byType(MaterialApp));
+    final menu = tester.getRect(find.text('Agregar a la cola'));
+    expect(menu.center.dy, lessThan(screen.height * 0.75));
+    await tester.tap(find.text('Agregar a la cola'));
+    await tester.pumpAndSettle();
+    expect(find.text('Agregar a la cola'), findsNothing);
+    expect(container.read(playerProvider).queue.length, 2);
+  });
+
   testWidgets('modo oscuro con negro puro (OLED)', (tester) async {
     await tester.pumpWidget(app());
     await tester.pumpAndSettle();

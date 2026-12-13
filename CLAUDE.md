@@ -23,13 +23,14 @@ en la web: Data API v3 + `youtube_player_iframe`). UI y textos en español.
 |---|---|
 | `main.dart` (37) | `main()`: init Supabase; widget raíz `MusicApp` (aplica tema) |
 | `core/config.dart` (17) | `AppConfig`: claves por `--dart-define` (`hasSupabase`, `hasYoutube`, `defaultRegion`) |
+| `core/crash_report.dart` (60) | `showLastCrash()`: si la app se cerró de golpe (Android), muestra el error guardado con botón Copiar |
 | `core/messenger.dart` (12) | `appMessenger`, `showAppMessage()`: avisos (SnackBar) desde cualquier parte |
 | `core/router.dart` (180) | `routerProvider` (GoRouter): todas las rutas, redirección a login, barra inferior |
 | `core/theme/app_themes.dart` (150) | `AppPalette`, lista de paletas de color, `paletteById()` |
 | `core/theme/theme_controller.dart` (30) | `themeControllerProvider`: paleta elegida (guardada) |
 | `core/theme/appearance_controller.dart` (49) | `appearanceProvider`: Sistema/Claro/Oscuro + negro puro OLED |
 | `shared/app_shell.dart` (116) | `AppShell` (barra inferior), `TopActions`, `ComingSoon` |
-| `shared/app_sheet.dart` (300) | `showAppSheet` (hoja flotante que no se corta con los botones de Android), `SheetHeader`, `SheetAction`, `StaggeredIn` (entrada escalonada) |
+| `shared/app_sheet.dart` (310) | `showAppSheet` (ventana flotante centrada, en el navegador raíz: encima de la barra inferior y del mini reproductor), `SheetHeader`, `SheetAction`, `StaggeredIn` (entrada escalonada) |
 
 ### Auth
 | Archivo | Contenido |
@@ -97,7 +98,8 @@ Pantallas sueltas: `/login`, `/ajustes`, `/social/buscar`, `/social/perfil/edita
 - `.github/workflows/android-apk.yml`: compila el APK en GitHub Actions.
 - `.github/dependabot.yml`: PR diario si hay versión nueva de `youtube_explode_dart` o de NewPipe Extractor.
 - `android/app/src/main/kotlin/.../NewPipeBridge.kt` + `SimpleDownloader.kt`: NewPipe Extractor (versión en `android/app/build.gradle.kts`): `streams`, `musicSearch`, `radio`.
-- `android/app/src/main/res/raw/keep.xml`: evita que al compilar se borren los íconos de la notificación (sin él, en Android 9 los botones no se ven). Íconos en `res/drawable/ic_stat_music.xml` e `ic_notif_favorite*.xml`.
+- `android/app/src/main/kotlin/.../CrashLog.kt`: guarda el error de un cierre inesperado (canal `musicapp/crash`).
+- `android/app/src/main/res/raw/keep.xml`: evita que al compilar se borren los íconos de la notificación (sin él, en Android 9 los botones no se ven). Íconos en PNG en `res/drawable-*dpi/ic_stat_music.png` e `ic_notif_favorite*.png` (no usar vectores: en EMUI de Huawei los íconos vectoriales en la notificación pueden cerrar la app).
 - `env.json` (no se sube): claves; ver README.
 
 ## Convenciones
