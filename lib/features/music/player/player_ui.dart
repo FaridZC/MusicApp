@@ -5,6 +5,7 @@ import 'package:material_ui/material_ui.dart';
 
 import '../data/music_providers.dart';
 import '../presentation/music_widgets.dart';
+import 'playback_engine.dart';
 import 'player_controller.dart';
 
 const _panelMaxWidth = 480.0;
@@ -382,6 +383,12 @@ class FullPlayer extends ConsumerWidget {
                     ],
                   ),
                   const Spacer(),
+                  if (ref.watch(playbackEngineProvider)
+                      case final MediaModeSwitch engine)
+                    Padding(
+                      padding: const EdgeInsets.only(bottom: 8),
+                      child: MediaModeToggle(engine: engine),
+                    ),
                   Padding(
                     padding: const EdgeInsets.only(bottom: 16),
                     child: Row(
@@ -417,6 +424,79 @@ class FullPlayer extends ConsumerWidget {
           ),
         ),
       ),
+    );
+  }
+}
+
+/// Botón para alternar entre escuchar solo el audio o ver el video.
+/// Si la canción solo funciona de una forma, la otra se ve opaca y no hace
+/// nada.
+class MediaModeToggle extends StatelessWidget {
+  const MediaModeToggle({super.key, required this.engine});
+  final MediaModeSwitch engine;
+
+  @override
+  Widget build(BuildContext context) {
+    final scheme = Theme.of(context).colorScheme;
+    return ListenableBuilder(
+      listenable: Listenable.merge([engine.mode, engine.available]),
+      builder: (context, _) {
+        final mode = engine.mode.value;
+        final ok = engine.available.value;
+        Widget option(MediaMode m, IconData icon, String label, bool enabled) {
+          final selected = mode == m;
+          return Opacity(
+            opacity: enabled ? 1 : 0.35,
+            child: Material(
+              color: selected ? scheme.primary : Colors.transparent,
+              borderRadius: BorderRadius.circular(20),
+              child: InkWell(
+                borderRadius: BorderRadius.circular(20),
+                onTap: enabled && !selected ? () => engine.setMode(m) : null,
+                child: Padding(
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 16,
+                    vertical: 8,
+                  ),
+                  child: Row(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      Icon(
+                        icon,
+                        size: 18,
+                        color: selected ? scheme.onPrimary : scheme.onSurface,
+                      ),
+                      const SizedBox(width: 6),
+                      Text(
+                        label,
+                        style: TextStyle(
+                          fontWeight: FontWeight.w600,
+                          color: selected ? scheme.onPrimary : scheme.onSurface,
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+              ),
+            ),
+          );
+        }
+
+        return Container(
+          padding: const EdgeInsets.all(4),
+          decoration: BoxDecoration(
+            color: scheme.surfaceContainerHighest,
+            borderRadius: BorderRadius.circular(24),
+          ),
+          child: Row(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              option(MediaMode.audio, Icons.headphones, 'Audio', ok.audio),
+              option(MediaMode.video, Icons.videocam, 'Video', ok.video),
+            ],
+          ),
+        );
+      },
     );
   }
 }

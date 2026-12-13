@@ -4,6 +4,7 @@ import 'package:material_ui/material_ui.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 
 import 'core/config.dart';
+import 'core/messenger.dart';
 import 'core/router.dart';
 import 'core/theme/appearance_controller.dart';
 import 'core/theme/theme_controller.dart';
@@ -40,6 +41,7 @@ class MusicApp extends ConsumerWidget {
     return MaterialApp.router(
       title: 'Music App',
       debugShowCheckedModeBanner: false,
+      scaffoldMessengerKey: appMessenger,
       theme: palette.toTheme(Brightness.light),
       darkTheme: palette.toTheme(Brightness.dark, pureBlack: look.pureBlack),
       themeMode: look.mode,

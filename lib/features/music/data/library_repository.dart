@@ -42,12 +42,36 @@ abstract class LibraryRepository {
 
 /// Guarda la canción en la tabla `tracks` (si no estaba) y devuelve su id.
 Future<String> upsertTrackId(SupabaseClient db, Track t) async {
-  final row = await db
-      .from('tracks')
-      .upsert(t.toJson(), onConflict: 'source,source_id')
-      .select('id')
-      .single();
-  return row['id'] as String;
+  // Antes se usaba upsert, pero cuando la canción ya existía (por ejemplo,
+  // porque ya se había escuchado) Supabase intentaba *actualizarla* y los
+  // permisos (RLS) solo dejan agregar canciones, no editarlas. Por eso
+  // favoritos y listas fallaban sin avisar. Ahora: buscar y, si no está,
+  // agregar.
+  Future<String?> find() async {
+    final row = await db
+        .from('tracks')
+        .select('id')
+        .eq('source', t.source)
+        .eq('source_id', t.sourceId)
+        .maybeSingle();
+    return row?['id'] as String?;
+  }
+
+  final existing = await find();
+  if (existing != null) return existing;
+  try {
+    final row = await db
+        .from('tracks')
+        .insert(t.toJson())
+        .select('id')
+        .single();
+    return row['id'] as String;
+  } on PostgrestException {
+    // Otro dispositivo la agregó justo antes (clave repetida).
+    final again = await find();
+    if (again != null) return again;
+    rethrow;
+  }
 }
 
 /// Columnas de `tracks` que forman un [Track].

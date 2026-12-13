@@ -1,0 +1,15 @@
+## NewPipe Extractor (lee YouTube). Reglas tomadas de la app NewPipe.
+-keep class org.schabi.newpipe.extractor.** { *; }
+-keep class org.mozilla.javascript.** { *; }
+-keep class org.mozilla.classfile.ClassFileWriter
+-keep class javax.script.** { *; }
+-keep class jdk.dynalink.** { *; }
+-keepclassmembers class * extends com.google.protobuf.GeneratedMessageLite { <fields>; }
+-dontwarn org.mozilla.javascript.**
+-dontwarn javax.script.**
+-dontwarn jdk.dynalink.**
+-dontwarn java.beans.**
+-dontwarn javax.annotation.**
+-dontwarn org.jsoup.**
+-dontwarn com.google.re2j.**
+-ignorewarnings

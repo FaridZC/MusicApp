@@ -514,7 +514,8 @@ class ArtistScreen extends ConsumerWidget {
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
-    final tracks = ref.watch(artistTracksProvider(id)).value ?? const <Track>[];
+    final tracks =
+        ref.watch(artistTracksProvider((id, name))).value ?? const <Track>[];
     final player = ref.read(playerProvider.notifier);
     return Scaffold(
       appBar: AppBar(title: Text(name)),
@@ -533,8 +534,8 @@ class ArtistScreen extends ConsumerWidget {
               label: const Text('Reproducir'),
             ),
           ),
-          const SectionTitle('Populares'),
-          _TrackList(provider: artistTracksProvider(id)),
+          const SectionTitle('Canciones'),
+          _TrackList(provider: artistTracksProvider((id, name))),
         ],
       ),
     );
