@@ -97,9 +97,15 @@ class BackgroundAudio extends BaseAudioHandler with SeekHandler {
     final playing = player.playing;
     playbackState.add(
       playbackState.value.copyWith(
-        // Corazón · anterior · play/pausa · siguiente. En la vista pequeña
-        // se ven los tres últimos.
+        // Anterior · play/pausa · siguiente · corazón. En la vista pequeña
+        // se ven los tres primeros. Los índices de la vista pequeña deben
+        // ser 0, 1 y 2: EMUI de Huawei (Android 9) arma esa vista con solo
+        // tres botones y con [1, 2, 3] cerraba la app al sonar
+        // ("Couldn't inflate contentViews: Index: 3, Size: 3").
         controls: [
+          MediaControl.skipToPrevious,
+          playing ? MediaControl.pause : MediaControl.play,
+          MediaControl.skipToNext,
           MediaControl.custom(
             androidIcon: _favorite
                 ? 'drawable/ic_notif_favorite'
@@ -107,16 +113,13 @@ class BackgroundAudio extends BaseAudioHandler with SeekHandler {
             label: _favorite ? 'Quitar de Favoritos' : 'Agregar a Favoritos',
             name: _favoriteAction,
           ),
-          MediaControl.skipToPrevious,
-          playing ? MediaControl.pause : MediaControl.play,
-          MediaControl.skipToNext,
         ],
         systemActions: const {
           MediaAction.seek,
           MediaAction.seekForward,
           MediaAction.seekBackward,
         },
-        androidCompactActionIndices: const [1, 2, 3],
+        androidCompactActionIndices: const [0, 1, 2],
         processingState: switch (player.processingState) {
           ProcessingState.idle => AudioProcessingState.idle,
           ProcessingState.loading => AudioProcessingState.loading,
