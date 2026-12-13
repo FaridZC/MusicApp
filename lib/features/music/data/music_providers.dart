@@ -52,6 +52,28 @@ final searchResultsProvider = FutureProvider<List<Track>>((ref) {
   return ref.watch(musicSourceProvider).search(query);
 });
 
+/// Artistas (canales) que coinciden con la búsqueda. Vacío si la fuente no
+/// sabe buscar artistas (la API oficial en la web).
+final artistResultsProvider = FutureProvider<List<Artist>>((ref) async {
+  final query = ref.watch(searchQueryProvider);
+  final source = ref.watch(musicSourceProvider);
+  if (source is! ArtistCatalog || query.trim().isEmpty) return const [];
+  try {
+    return await (source as ArtistCatalog).searchArtists(query);
+  } catch (_) {
+    return const []; // Sin artistas, la búsqueda de canciones sigue igual.
+  }
+});
+
+final artistTracksProvider = FutureProvider.family<List<Track>, String>((
+  ref,
+  id,
+) {
+  final source = ref.watch(musicSourceProvider);
+  if (source is! ArtistCatalog) return const <Track>[];
+  return (source as ArtistCatalog).artistTracks(id);
+});
+
 final libraryRepositoryProvider = Provider<LibraryRepository>((ref) {
   if (!AppConfig.hasSupabase) return LocalLibraryRepository();
   ref.watch(currentUserProvider); // nuevo repositorio al cambiar de cuenta
@@ -62,7 +84,7 @@ final playbackEngineProvider = Provider<PlaybackEngine>((ref) {
   final background = ref.watch(backgroundAudioProvider);
   final source = ref.watch(musicSourceProvider);
   if (background != null && source is YoutubeDirectSource) {
-    final engine = AudioEngine(background, source.audioUrl);
+    final engine = AudioEngine(background, source.audioUrls);
     ref.onDispose(engine.dispose);
     return engine;
   }

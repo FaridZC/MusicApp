@@ -1,3 +1,4 @@
+import 'package:flutter/foundation.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 import 'package:material_ui/material_ui.dart';
@@ -433,8 +434,107 @@ class _SearchScreenState extends ConsumerState<SearchScreen> {
               onSubmitted: (v) => ref.read(searchQueryProvider.notifier).set(v),
             ),
           ),
+          if (query.isNotEmpty) const _ArtistRow(),
           if (query.isNotEmpty)
             _TrackList(provider: searchResultsProvider, single: true),
+        ],
+      ),
+    );
+  }
+}
+
+/// Fila de artistas (canales) que coinciden con la búsqueda.
+class _ArtistRow extends ConsumerWidget {
+  const _ArtistRow();
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final artists = ref.watch(artistResultsProvider).value ?? const [];
+    if (artists.isEmpty) return const SizedBox.shrink();
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        const SectionTitle('Artistas'),
+        SizedBox(
+          height: 132,
+          child: ListView.separated(
+            scrollDirection: Axis.horizontal,
+            padding: const EdgeInsets.symmetric(horizontal: 16),
+            itemCount: artists.length,
+            separatorBuilder: (_, _) => const SizedBox(width: 16),
+            itemBuilder: (context, i) {
+              final a = artists[i];
+              return InkWell(
+                borderRadius: BorderRadius.circular(12),
+                onTap: () => context.push(
+                  Uri(
+                    path: '/musica/buscar/artista/${a.id}',
+                    queryParameters: {
+                      'nombre': a.name,
+                      if (a.imageUrl != null) 'foto': a.imageUrl!,
+                    },
+                  ).toString(),
+                ),
+                child: SizedBox(
+                  width: 88,
+                  child: Column(
+                    children: [
+                      Artwork(a.imageUrl, size: 88, radius: 44),
+                      const SizedBox(height: 8),
+                      Text(
+                        a.name,
+                        maxLines: 2,
+                        overflow: TextOverflow.ellipsis,
+                        textAlign: TextAlign.center,
+                        style: Theme.of(context).textTheme.bodySmall,
+                      ),
+                    ],
+                  ),
+                ),
+              );
+            },
+          ),
+        ),
+      ],
+    );
+  }
+}
+
+/// Canciones más populares de un artista.
+class ArtistScreen extends ConsumerWidget {
+  const ArtistScreen({
+    super.key,
+    required this.id,
+    required this.name,
+    this.imageUrl,
+  });
+  final String id;
+  final String name;
+  final String? imageUrl;
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final tracks = ref.watch(artistTracksProvider(id)).value ?? const <Track>[];
+    final player = ref.read(playerProvider.notifier);
+    return Scaffold(
+      appBar: AppBar(title: Text(name)),
+      body: ListView(
+        padding: _bottomSpace,
+        children: [
+          const SizedBox(height: 8),
+          Center(child: Artwork(imageUrl, size: 140, radius: 70)),
+          const SizedBox(height: 16),
+          Center(
+            child: FilledButton.icon(
+              onPressed: tracks.isEmpty
+                  ? null
+                  : () => player.playTracks(tracks),
+              icon: const Icon(Icons.play_arrow),
+              label: const Text('Reproducir'),
+            ),
+          ),
+          const SectionTitle('Populares'),
+          _TrackList(provider: artistTracksProvider(id)),
         ],
       ),
     );
@@ -458,7 +558,8 @@ class _TrackList extends ConsumerWidget {
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
-    if (!AppConfig.hasYoutube) {
+    // Solo la API oficial (web) necesita clave; el modo personal no.
+    if (kIsWeb && !AppConfig.hasYoutube) {
       return const Padding(
         padding: EdgeInsets.all(16),
         child: Text(

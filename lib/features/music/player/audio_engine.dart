@@ -96,22 +96,27 @@ class BackgroundAudio extends BaseAudioHandler with SeekHandler {
 /// YouTube directamente (sin el reproductor de video), así que sigue sonando
 /// con la pantalla apagada o en otra app.
 class AudioEngine implements PlaybackEngine, RemoteControls {
-  AudioEngine(this._bg, this._resolveUrl) {
+  AudioEngine(this._bg, this._resolveUrls) {
     _subs.add(_player.playerStateStream.listen(_onState));
     _subs.add(_player.errorStream.listen((_) => _recover()));
   }
 
   final BackgroundAudio _bg;
 
-  /// Convierte el id del video en el enlace del audio.
-  final Future<Uri> Function(String videoId) _resolveUrl;
+  /// Enlaces posibles del audio de un video, del mejor al de reserva.
+  final Stream<Uri> Function(String videoId, {List<String>? errors})
+  _resolveUrls;
 
   final _status = StreamController<EngineStatus>.broadcast();
   final _subs = <StreamSubscription<dynamic>>[];
   final _artwork = ValueNotifier<String?>(null);
+
+  /// Motivo por el que no suena la canción actual (se muestra en pantalla).
+  final _error = ValueNotifier<String?>(null);
   Track? _current;
   int _loadId = 0;
   bool _retried = false;
+  bool _opening = false;
 
   AudioPlayer get _player => _bg.player;
 
@@ -144,35 +149,57 @@ class AudioEngine implements PlaybackEngine, RemoteControls {
         artUri: track.artworkUrl == null ? null : Uri.parse(track.artworkUrl!),
       ),
     );
+    _error.value = null;
     await _player.pause();
-    try {
-      final url = await _resolveUrl(track.sourceId);
-      if (id != _loadId) return; // Ya se eligió otra canción.
-      await _player.setAudioSource(AudioSource.uri(url));
-      if (id != _loadId) return;
-      if (autoplay) unawaited(_player.play());
-    } catch (_) {
-      if (id != _loadId) return;
-      // No se pudo abrir esta canción: pasamos a la siguiente.
-      _status.add(EngineStatus.ended);
+    if (await _open(id, track) && autoplay && id == _loadId) {
+      unawaited(_player.play());
     }
+  }
+
+  /// Prueba los enlaces del audio uno por uno hasta que uno abra.
+  /// Si ninguno abre, se queda en pausa y muestra el motivo (no salta a la
+  /// siguiente canción, para no recorrer toda la cola sin sonar nada).
+  Future<bool> _open(int id, Track track, {Duration? at}) async {
+    final errors = <String>[];
+    _opening = true;
+    try {
+      await for (final url in _resolveUrls(track.sourceId, errors: errors)) {
+        if (id != _loadId) return false; // Ya se eligió otra canción.
+        try {
+          await _player
+              .setAudioSource(AudioSource.uri(url), initialPosition: at)
+              .timeout(const Duration(seconds: 25));
+          return id == _loadId;
+        } catch (e) {
+          errors.add(_short(e));
+        }
+      }
+    } catch (e) {
+      errors.add(_short(e));
+    } finally {
+      _opening = false;
+    }
+    if (id != _loadId) return false;
+    _error.value = errors.isEmpty
+        ? 'YouTube no devolvió audio para esta canción.'
+        : 'No se pudo reproducir. ${errors.take(4).join(' · ')}';
+    _status.add(EngineStatus.paused);
+    return false;
+  }
+
+  static String _short(Object e) {
+    final text = '$e'.split('\n').first;
+    return text.length > 80 ? '${text.substring(0, 80)}…' : text;
   }
 
   /// Los enlaces de YouTube caducan a las pocas horas. Si falla a mitad de
   /// una canción, pedimos un enlace nuevo y seguimos donde iba.
   Future<void> _recover() async {
     final track = _current;
-    if (track == null || _retried) return;
+    if (track == null || _retried || _opening) return;
     _retried = true;
-    final at = _player.position;
-    final id = _loadId;
-    try {
-      final url = await _resolveUrl(track.sourceId);
-      if (id != _loadId) return;
-      await _player.setAudioSource(AudioSource.uri(url), initialPosition: at);
+    if (await _open(_loadId, track, at: _player.position)) {
       unawaited(_player.play());
-    } catch (_) {
-      if (id == _loadId) _status.add(EngineStatus.ended);
     }
   }
 
@@ -199,22 +226,50 @@ class AudioEngine implements PlaybackEngine, RemoteControls {
 
   /// No hay video: se muestra la carátula en su lugar.
   @override
-  Widget buildView(BuildContext context) => ValueListenableBuilder(
-    valueListenable: _artwork,
-    builder: (context, url, _) => ColoredBox(
-      color: Colors.black,
-      child: url == null
-          ? const Center(
-              child: Icon(Icons.music_note, color: Colors.white54, size: 32),
-            )
-          : Image.network(
-              url,
-              fit: BoxFit.cover,
-              width: double.infinity,
-              height: double.infinity,
-              errorBuilder: (_, _, _) => const SizedBox.shrink(),
-            ),
-    ),
+  Widget buildView(BuildContext context) => Stack(
+    fit: StackFit.expand,
+    children: [
+      ValueListenableBuilder(
+        valueListenable: _artwork,
+        builder: (context, url, _) => ColoredBox(
+          color: Colors.black,
+          child: url == null
+              ? const Center(
+                  child: Icon(
+                    Icons.music_note,
+                    color: Colors.white54,
+                    size: 32,
+                  ),
+                )
+              : Image.network(
+                  url,
+                  fit: BoxFit.cover,
+                  width: double.infinity,
+                  height: double.infinity,
+                  errorBuilder: (_, _, _) => const SizedBox.shrink(),
+                ),
+        ),
+      ),
+      ValueListenableBuilder(
+        valueListenable: _error,
+        builder: (context, error, _) => error == null
+            ? const SizedBox.shrink()
+            : ColoredBox(
+                color: Colors.black87,
+                child: Center(
+                  child: Padding(
+                    padding: const EdgeInsets.all(8),
+                    child: Text(
+                      error,
+                      textAlign: TextAlign.center,
+                      overflow: TextOverflow.fade,
+                      style: const TextStyle(color: Colors.white, fontSize: 11),
+                    ),
+                  ),
+                ),
+              ),
+      ),
+    ],
   );
 
   @override
@@ -224,6 +279,7 @@ class AudioEngine implements PlaybackEngine, RemoteControls {
     }
     _status.close();
     _artwork.dispose();
+    _error.dispose();
     _player.pause();
   }
 }
