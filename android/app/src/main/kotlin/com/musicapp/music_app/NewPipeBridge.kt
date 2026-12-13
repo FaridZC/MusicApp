@@ -27,7 +27,12 @@ import java.util.concurrent.Executors
  */
 object NewPipeBridge {
     private const val CHANNEL = "musicapp/newpipe"
-    private val executor = Executors.newFixedThreadPool(2)
+    // Hilos con pila grande: el intérprete de JavaScript (Rhino) que descifra
+    // los enlaces de YouTube es muy recursivo, y en algunos celulares (p. ej.
+    // Huawei) la pila normal se queda corta.
+    private val executor = Executors.newFixedThreadPool(2) { task ->
+        Thread(null, task, "newpipe", 8L * 1024 * 1024).apply { isDaemon = true }
+    }
     private val main = Handler(Looper.getMainLooper())
     @Volatile private var ready = false
 

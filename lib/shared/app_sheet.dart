@@ -1,35 +1,44 @@
 import 'package:material_ui/material_ui.dart';
 
-/// Muestra una hoja como tarjeta flotante, siempre por encima de los botones
-/// de navegación de Android y con desplazamiento si no cabe en la pantalla
-/// (antes, en celulares con botones, las últimas opciones quedaban ocultas).
+/// Muestra una "hoja" como ventana flotante centrada en la pantalla, por
+/// encima de todo (barra inferior, mini reproductor y botones de Android),
+/// así siempre se pueden tocar todas las opciones. Si no cabe, se desplaza.
 ///
 /// Con [scrollable] en false el contenido maneja su propio desplazamiento
-/// (por ejemplo, una lista larga) y la hoja ocupa [height] de la pantalla.
+/// (por ejemplo, una lista larga) y la ventana ocupa [height] de la pantalla.
 Future<T?> showAppSheet<T>({
   required BuildContext context,
   required WidgetBuilder builder,
   bool scrollable = true,
   double height = 0.75,
 }) {
-  return showModalBottomSheet<T>(
+  return showGeneralDialog<T>(
     context: context,
-    useSafeArea: true,
-    isScrollControlled: true,
-    backgroundColor: Colors.transparent,
-    elevation: 0,
+    // El navegador raíz queda encima de la barra inferior y del reproductor.
+    useRootNavigator: true,
+    barrierDismissible: true,
+    barrierLabel: 'Cerrar',
     barrierColor: Colors.black54,
-    sheetAnimationStyle: const AnimationStyle(
-      duration: Duration(milliseconds: 420),
-      reverseDuration: Duration(milliseconds: 220),
-      curve: Curves.easeOutBack,
-      reverseCurve: Curves.easeInCubic,
-    ),
-    builder: (sheet) => _SheetFrame(
+    transitionDuration: const Duration(milliseconds: 320),
+    pageBuilder: (sheet, _, _) => _SheetFrame(
       scrollable: scrollable,
       height: height,
-      child: builder(sheet),
+      child: Builder(builder: builder),
     ),
+    transitionBuilder: (context, animation, _, child) {
+      final scale = CurvedAnimation(
+        parent: animation,
+        curve: Curves.easeOutBack,
+        reverseCurve: Curves.easeInCubic,
+      );
+      return FadeTransition(
+        opacity: CurvedAnimation(parent: animation, curve: Curves.easeOut),
+        child: ScaleTransition(
+          scale: Tween<double>(begin: 0.88, end: 1).animate(scale),
+          child: child,
+        ),
+      );
+    },
   );
 }
 
@@ -47,7 +56,11 @@ class _SheetFrame extends StatelessWidget {
   Widget build(BuildContext context) {
     final scheme = Theme.of(context).colorScheme;
     final media = MediaQuery.of(context);
-    final maxH = media.size.height * 0.88;
+    final free =
+        media.size.height -
+        media.padding.vertical -
+        media.viewInsets.bottom -
+        32;
     final card = Material(
       color: scheme.surfaceContainerLow,
       surfaceTintColor: scheme.primary,
@@ -66,45 +79,32 @@ class _SheetFrame extends StatelessWidget {
             ],
           ),
         ),
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            const SizedBox(height: 10),
-            Container(
-              width: 40,
-              height: 4,
-              decoration: BoxDecoration(
-                color: scheme.onSurfaceVariant.withValues(alpha: 0.4),
-                borderRadius: BorderRadius.circular(2),
-              ),
-            ),
-            if (scrollable)
-              Flexible(
-                child: SingleChildScrollView(
-                  padding: const EdgeInsets.fromLTRB(0, 8, 0, 16),
-                  child: child,
-                ),
+        child: scrollable
+            ? SingleChildScrollView(
+                padding: const EdgeInsets.fromLTRB(0, 16, 0, 12),
+                child: child,
               )
-            else
-              SizedBox(
-                height: media.size.height * height,
+            : SizedBox(
+                height: (media.size.height * height).clamp(0, free),
                 child: Padding(
-                  padding: const EdgeInsets.only(top: 8),
+                  padding: const EdgeInsets.only(top: 16),
                   child: child,
                 ),
               ),
-          ],
-        ),
       ),
     );
-    return Padding(
-      // Sube con el teclado y deja aire a los lados y abajo.
-      padding: EdgeInsets.fromLTRB(10, 0, 10, 10 + media.viewInsets.bottom),
-      child: Align(
-        alignment: Alignment.bottomCenter,
-        child: ConstrainedBox(
-          constraints: BoxConstraints(maxWidth: 560, maxHeight: maxH),
-          child: card,
+    return SafeArea(
+      child: Padding(
+        // Sube con el teclado y deja aire alrededor.
+        padding: EdgeInsets.fromLTRB(16, 16, 16, 16 + media.viewInsets.bottom),
+        child: Center(
+          child: ConstrainedBox(
+            constraints: BoxConstraints(
+              maxWidth: 520,
+              maxHeight: free.clamp(120, double.infinity),
+            ),
+            child: card,
+          ),
         ),
       ),
     );

@@ -112,6 +112,8 @@ class SongChip extends ConsumerWidget {
 Future<void> showSongSheet(BuildContext context, WidgetRef ref, Track track) {
   return showModalBottomSheet<void>(
     context: context,
+    // Por encima de la barra inferior y del mini reproductor.
+    useRootNavigator: true,
     showDragHandle: true,
     builder: (sheet) => Consumer(
       builder: (context, ref, _) {
@@ -191,6 +193,8 @@ Future<void> showSongSheet(BuildContext context, WidgetRef ref, Track track) {
 Future<Track?> pickTrack(BuildContext context) {
   return showModalBottomSheet<Track>(
     context: context,
+    // Por encima de la barra inferior y del mini reproductor.
+    useRootNavigator: true,
     showDragHandle: true,
     isScrollControlled: true,
     builder: (sheet) => const _TrackPicker(),
@@ -427,6 +431,8 @@ Future<void> showComments(BuildContext context, String postId) {
   final controller = TextEditingController();
   return showModalBottomSheet<void>(
     context: context,
+    // Por encima de la barra inferior y del mini reproductor.
+    useRootNavigator: true,
     showDragHandle: true,
     isScrollControlled: true,
     builder: (sheet) => Consumer(
