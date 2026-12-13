@@ -3,6 +3,7 @@ import 'dart:async';
 import 'package:audio_service/audio_service.dart';
 import 'package:audio_session/audio_session.dart';
 import 'package:just_audio/just_audio.dart';
+import 'package:flutter/foundation.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../data/music_source.dart';
@@ -33,6 +34,8 @@ class BackgroundAudio extends BaseAudioHandler with SeekHandler {
         // La notificación sigue al pausar, así el sistema (EMUI de Huawei,
         // por ejemplo) no cierra la app mientras está en pausa.
         androidStopForegroundOnPause: false,
+        // Ícono propio (nota musical) en vez del logo de Flutter.
+        androidNotificationIcon: 'drawable/ic_stat_music',
       ),
     );
   }
@@ -42,9 +45,23 @@ class BackgroundAudio extends BaseAudioHandler with SeekHandler {
   final player = AudioPlayer(useProxyForRequestHeaders: false);
 
   final _skips = StreamController<int>.broadcast();
+  final _favoriteTaps = StreamController<void>.broadcast();
+  bool _favorite = false;
 
   /// +1 = siguiente, -1 = anterior (botones de la notificación, audífonos).
   Stream<int> get skips => _skips.stream;
+
+  /// Toques en el corazón de la notificación.
+  Stream<void> get favoriteTaps => _favoriteTaps.stream;
+
+  /// Pinta el corazón de la notificación lleno o vacío.
+  void setFavorite(bool value) {
+    if (_favorite == value) return;
+    _favorite = value;
+    _broadcast();
+  }
+
+  static const _favoriteAction = 'favorito';
 
   @override
   Future<void> play() => player.play();
@@ -64,11 +81,28 @@ class BackgroundAudio extends BaseAudioHandler with SeekHandler {
   @override
   Future<void> skipToPrevious() async => _skips.add(-1);
 
+  @override
+  Future<dynamic> customAction(
+    String name, [
+    Map<String, dynamic>? extras,
+  ]) async {
+    if (name == _favoriteAction) _favoriteTaps.add(null);
+  }
+
   void _broadcast() {
     final playing = player.playing;
     playbackState.add(
       playbackState.value.copyWith(
+        // Corazón · anterior · play/pausa · siguiente. En la vista pequeña
+        // se ven los tres últimos.
         controls: [
+          MediaControl.custom(
+            androidIcon: _favorite
+                ? 'drawable/ic_notif_favorite'
+                : 'drawable/ic_notif_favorite_border',
+            label: _favorite ? 'Quitar de Favoritos' : 'Agregar a Favoritos',
+            name: _favoriteAction,
+          ),
           MediaControl.skipToPrevious,
           playing ? MediaControl.pause : MediaControl.play,
           MediaControl.skipToNext,
@@ -78,7 +112,7 @@ class BackgroundAudio extends BaseAudioHandler with SeekHandler {
           MediaAction.seekForward,
           MediaAction.seekBackward,
         },
-        androidCompactActionIndices: const [0, 1, 2],
+        androidCompactActionIndices: const [1, 2, 3],
         processingState: switch (player.processingState) {
           ProcessingState.idle => AudioProcessingState.idle,
           ProcessingState.loading => AudioProcessingState.loading,
@@ -97,12 +131,28 @@ class BackgroundAudio extends BaseAudioHandler with SeekHandler {
 
 /// Motor de solo audio para el "modo personal": reproduce el audio de
 /// YouTube directamente (sin el reproductor de video), así que sigue sonando
-/// con la pantalla apagada o en otra app.
+/// con la pantalla apagada o en otra app. Si la canción está descargada,
+/// suena el archivo del celular (sin internet).
 class AudioEngine implements PlaybackEngine, RemoteControls {
-  AudioEngine(this._bg, this._links) {
+  AudioEngine(this._bg, this._links, {this.localFile, this.artworkFor}) {
     _subs.add(_player.playerStateStream.listen(_onState));
     _subs.add(_player.errorStream.listen((_) => _recover()));
+    _subs.add(
+      _player.durationStream.listen((d) {
+        // La barra de la notificación necesita la duración real.
+        final item = _bg.mediaItem.value;
+        if (d != null && item != null && item.duration == null) {
+          _bg.mediaItem.add(item.copyWith(duration: d));
+        }
+      }),
+    );
   }
+
+  /// Archivo descargado de la canción, si lo hay.
+  final String? Function(Track track)? localFile;
+
+  /// Mejor portada conocida (p. ej. la del álbum en alta calidad).
+  final String? Function(Track track)? artworkFor;
 
   final BackgroundAudio _bg;
 
@@ -145,6 +195,28 @@ class AudioEngine implements PlaybackEngine, RemoteControls {
   @override
   Stream<int> get remoteSkips => _bg.skips;
 
+  @override
+  Stream<void> get remoteFavorite => _bg.favoriteTaps;
+
+  @override
+  void showFavorite(bool value) => _bg.setFavorite(value);
+
+  @override
+  bool get showsVideo => false;
+
+  @override
+  ValueListenable<String?> get problem => error;
+
+  /// Cambia la portada de la notificación si se encontró una mejor.
+  void updateArtwork(Track track, String url) {
+    if (_current != track) return;
+    _artwork.value = url;
+    final item = _bg.mediaItem.value;
+    if (item != null && item.id == track.key) {
+      _bg.mediaItem.add(item.copyWith(artUri: Uri.tryParse(url)));
+    }
+  }
+
   Duration get currentPosition => _player.position;
 
   @override
@@ -152,7 +224,8 @@ class AudioEngine implements PlaybackEngine, RemoteControls {
     final id = ++_loadId;
     _current = track;
     _retried = false;
-    _artwork.value = track.artworkUrl;
+    final art = artworkFor?.call(track) ?? track.artworkUrl;
+    _artwork.value = art;
     error.value = null;
     _emit(EngineStatus.buffering);
     _bg.mediaItem.add(
@@ -161,7 +234,11 @@ class AudioEngine implements PlaybackEngine, RemoteControls {
         title: track.title,
         artist: track.artist,
         duration: track.duration,
-        artUri: track.artworkUrl == null ? null : Uri.parse(track.artworkUrl!),
+        artUri: art == null
+            ? null
+            : art.startsWith('/')
+            ? Uri.file(art)
+            : Uri.tryParse(art),
       ),
     );
     await _player.pause();
@@ -187,6 +264,16 @@ class AudioEngine implements PlaybackEngine, RemoteControls {
   }) async {
     final errors = <String>[];
     _opening = true;
+    final local = localFile?.call(track);
+    if (local != null && !fresh) {
+      try {
+        await _player.setFilePath(local, initialPosition: at);
+        if (id == _loadId) _opening = false;
+        return id == _loadId;
+      } catch (e) {
+        errors.add('Descarga: ${_short(e)}');
+      }
+    }
     try {
       await for (final link in _links(
         track.sourceId,

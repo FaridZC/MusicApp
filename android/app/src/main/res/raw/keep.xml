@@ -1,0 +1,8 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Íconos de la notificación de música. audio_service los busca por su
+     nombre (texto que llega desde Dart), así que al compilar el APK la
+     reducción de recursos no los ve y los borra: los botones quedaban
+     invisibles en Android 9 (en Android 13+ el sistema usa sus propios
+     íconos y por eso allí sí se veían). -->
+<resources xmlns:tools="http://schemas.android.com/tools"
+    tools:keep="@drawable/audio_service_*,@drawable/ic_stat_music,@drawable/ic_notif_*" />

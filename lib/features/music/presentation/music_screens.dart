@@ -5,6 +5,8 @@ import 'package:material_ui/material_ui.dart';
 
 import '../../../core/config.dart';
 import '../../../shared/app_shell.dart';
+import '../data/artwork.dart';
+import '../data/download_repository.dart';
 import '../data/library_repository.dart';
 import '../data/music_providers.dart';
 import '../data/music_source.dart';
@@ -13,6 +15,7 @@ import 'music_widgets.dart';
 
 const _bottomSpace = EdgeInsets.only(bottom: 180);
 const favoritesId = 'favoritos';
+const downloadsId = 'descargas';
 
 String _greeting() {
   final h = DateTime.now().hour;
@@ -38,6 +41,7 @@ class MusicHomeScreen extends ConsumerWidget {
         onRefresh: () async {
           ref
             ..invalidate(topTracksProvider)
+            ..invalidate(recommendationsProvider)
             ..invalidate(recentlyPlayedProvider)
             ..invalidate(playlistsProvider);
         },
@@ -53,6 +57,12 @@ class MusicHomeScreen extends ConsumerWidget {
             if (recent.isNotEmpty) ...[
               const SectionTitle('Escuchado recientemente'),
               _TrackCarousel(tracks: recent),
+              const SectionTitle('Elegido para ti'),
+              _TrackList(
+                provider: recommendationsProvider,
+                limit: 8,
+                numbered: true,
+              ),
             ],
             SectionTitle(
               'Top canciones · ${AppConfig.defaultRegion}',
@@ -156,7 +166,11 @@ class _TrackCarousel extends ConsumerWidget {
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
-                  Artwork(t.artworkUrl, size: 150, radius: 14),
+                  Artwork(
+                    ref.watch(trackArtworkProvider(t)),
+                    size: 150,
+                    radius: 14,
+                  ),
                   const SizedBox(height: 6),
                   Text(
                     t.title,
@@ -203,6 +217,7 @@ class LibraryScreen extends ConsumerWidget {
   Widget build(BuildContext context, WidgetRef ref) {
     final playlists = ref.watch(playlistsProvider);
     final favCount = ref.watch(favoritesProvider).value?.length;
+    final downloads = ref.watch(downloadsProvider);
 
     return Scaffold(
       appBar: AppBar(
@@ -234,6 +249,19 @@ class LibraryScreen extends ConsumerWidget {
             ),
             onTap: () => context.go('/musica/biblioteca/lista/$favoritesId'),
           ),
+          if (ref.watch(downloadsSupportedProvider))
+            ListTile(
+              leading: const PlaylistCover(
+                covers: [],
+                icon: Icons.download_done_rounded,
+              ),
+              title: const Text('Descargas'),
+              subtitle: Text(
+                'Sin internet · ${downloads.items.length} canciones'
+                '${downloads.items.isEmpty ? '' : ' · ${formatBytes(downloads.totalBytes)}'}',
+              ),
+              onTap: () => context.go('/musica/biblioteca/lista/$downloadsId'),
+            ),
           ...switch (playlists) {
             AsyncData(:final value) => [
               for (final p in value)
@@ -265,17 +293,26 @@ class PlaylistScreen extends ConsumerWidget {
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final isFavorites = id == favoritesId;
-    final tracksAsync = isFavorites
+    final isDownloads = id == downloadsId;
+    final downloads = ref.watch(downloadsProvider);
+    final canDownload = ref.watch(downloadsSupportedProvider);
+    final tracksAsync = isDownloads
+        ? AsyncValue.data(downloads.tracks)
+        : isFavorites
         ? ref.watch(favoritesProvider)
         : ref.watch(playlistTracksProvider(id));
-    final playlist = isFavorites
+    final playlist = isFavorites || isDownloads
         ? null
         : ref
               .watch(playlistsProvider)
               .value
               ?.where((p) => p.id == id)
               .firstOrNull;
-    final name = isFavorites ? 'Favoritos' : playlist?.name ?? '';
+    final name = isDownloads
+        ? 'Descargas'
+        : isFavorites
+        ? 'Favoritos'
+        : playlist?.name ?? '';
     final tracks = tracksAsync.value ?? const <Track>[];
     final player = ref.read(playerProvider.notifier);
 
@@ -283,7 +320,7 @@ class PlaylistScreen extends ConsumerWidget {
       appBar: AppBar(
         titleTextStyle: Theme.of(context).textTheme.titleLarge,
         actions: [
-          if (!isFavorites)
+          if (!isFavorites && !isDownloads)
             PopupMenuButton<String>(
               tooltip: 'Opciones de la lista',
               onSelected: (v) async {
@@ -318,7 +355,11 @@ class PlaylistScreen extends ConsumerWidget {
                           if (t.artworkUrl case final String u) u,
                       ],
                   size: 120,
-                  icon: isFavorites ? Icons.favorite : null,
+                  icon: isDownloads
+                      ? Icons.download_done_rounded
+                      : isFavorites
+                      ? Icons.favorite
+                      : null,
                 ),
                 const SizedBox(width: 16),
                 Expanded(
@@ -330,7 +371,11 @@ class PlaylistScreen extends ConsumerWidget {
                         style: Theme.of(context).textTheme.headlineSmall
                             ?.copyWith(fontWeight: FontWeight.w800),
                       ),
-                      Text('${tracks.length} canciones'),
+                      Text(
+                        isDownloads
+                            ? '${tracks.length} canciones · ${formatBytes(downloads.totalBytes)}'
+                            : '${tracks.length} canciones',
+                      ),
                       const SizedBox(height: 12),
                       Row(
                         children: [
@@ -364,6 +409,23 @@ class PlaylistScreen extends ConsumerWidget {
                                   },
                             icon: const Icon(Icons.shuffle_rounded),
                           ),
+                          if (canDownload && !isDownloads) ...[
+                            const SizedBox(width: 8),
+                            IconButton.filledTonal(
+                              tooltip: 'Descargar toda la lista',
+                              onPressed:
+                                  tracks.isEmpty || tracks.every(downloads.has)
+                                  ? null
+                                  : () => ref
+                                        .read(downloadsProvider.notifier)
+                                        .downloadAll(tracks, name: name),
+                              icon: Icon(
+                                tracks.isNotEmpty && tracks.every(downloads.has)
+                                    ? Icons.download_done_rounded
+                                    : Icons.download_rounded,
+                              ),
+                            ),
+                          ],
                         ],
                       ),
                     ],
@@ -376,10 +438,12 @@ class PlaylistScreen extends ConsumerWidget {
           if (tracksAsync.isLoading && tracks.isEmpty)
             const Center(child: CircularProgressIndicator())
           else if (tracks.isEmpty)
-            const Padding(
-              padding: EdgeInsets.all(24),
+            Padding(
+              padding: const EdgeInsets.all(24),
               child: Text(
-                'Aún no hay canciones. Usa el menú ⋮ de cualquier canción para agregarla.',
+                isDownloads
+                    ? 'Aún no hay descargas. Usa "Descargar" en el reproductor o en el menú de una canción.'
+                    : 'Aún no hay canciones. Usa el menú ⋯ de cualquier canción para agregarla.',
                 textAlign: TextAlign.center,
               ),
             ),
@@ -434,27 +498,36 @@ class _SearchScreenState extends ConsumerState<SearchScreen> {
               onSubmitted: (v) => ref.read(searchQueryProvider.notifier).set(v),
             ),
           ),
-          if (query.isNotEmpty) const _ArtistRow(),
-          if (query.isNotEmpty)
+          if (query.isNotEmpty) ...[
+            const SectionTitle('Canciones'),
             _TrackList(provider: searchResultsProvider, single: true),
+            const _ArtistRow(),
+            const _ArtistRow(related: true),
+          ],
         ],
       ),
     );
   }
 }
 
-/// Fila de artistas (canales) que coinciden con la búsqueda.
+/// Fila de artistas que coinciden con la búsqueda o, con [related], de
+/// artistas de estilo parecido.
 class _ArtistRow extends ConsumerWidget {
-  const _ArtistRow();
+  const _ArtistRow({this.related = false});
+  final bool related;
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
-    final artists = ref.watch(artistResultsProvider).value ?? const [];
+    final artists =
+        ref
+            .watch(related ? relatedArtistsProvider : artistResultsProvider)
+            .value ??
+        const [];
     if (artists.isEmpty) return const SizedBox.shrink();
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        const SectionTitle('Artistas'),
+        SectionTitle(related ? 'Artistas relacionados' : 'Artistas'),
         SizedBox(
           height: 132,
           child: ListView.separated(

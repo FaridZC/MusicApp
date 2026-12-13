@@ -1,8 +1,13 @@
+import 'dart:io';
+
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../../../core/messenger.dart';
 
+import '../../../shared/app_sheet.dart';
+import '../data/artwork.dart';
+import '../data/download_repository.dart';
 import '../data/library_repository.dart';
 import '../data/music_providers.dart';
 import '../data/music_source.dart';
@@ -22,23 +27,51 @@ class Artwork extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final scheme = Theme.of(context).colorScheme;
+    final placeholder = DecoratedBox(
+      decoration: BoxDecoration(
+        gradient: LinearGradient(
+          begin: Alignment.topLeft,
+          end: Alignment.bottomRight,
+          colors: [scheme.primaryContainer, scheme.tertiaryContainer],
+        ),
+      ),
+      child: Icon(
+        Icons.music_note_rounded,
+        size: size * 0.4,
+        color: scheme.onPrimaryContainer.withValues(alpha: 0.6),
+      ),
+    );
+    final dpr = MediaQuery.maybeDevicePixelRatioOf(context) ?? 2;
+    final u = url;
     return ClipRRect(
       borderRadius: BorderRadius.circular(radius),
       child: SizedBox.square(
         dimension: size,
-        child: url == null
-            ? ColoredBox(
-                color: Theme.of(context).colorScheme.surfaceContainer,
-                child: const Icon(Icons.music_note),
-              )
-            : Image.network(
-                url!,
+        child: u == null
+            ? placeholder
+            : Image(
+                image: artworkProvider(u, (size * dpr).round()),
                 fit: BoxFit.cover,
-                errorBuilder: (_, _, _) => const Icon(Icons.music_note),
+                gaplessPlayback: true,
+                frameBuilder: (context, child, frame, sync) => sync
+                    ? child
+                    : AnimatedSwitcher(
+                        duration: const Duration(milliseconds: 250),
+                        child: frame == null ? placeholder : child,
+                      ),
+                errorBuilder: (_, _, _) => placeholder,
               ),
       ),
     );
   }
+}
+
+/// Imagen de portada: archivo local (descargas) o de internet, pedida al
+/// tamaño justo cuando la fuente lo permite.
+ImageProvider artworkProvider(String url, int px) {
+  if (url.startsWith('/')) return FileImage(File(url));
+  return NetworkImage(sizedArtwork(url, px));
 }
 
 /// Portada de lista: mosaico de 4 portadas, o un ícono si no hay.
@@ -131,18 +164,30 @@ class TrackTile extends ConsumerWidget {
   Widget build(BuildContext context, WidgetRef ref) {
     final current = ref.watch(playerProvider.select((s) => s.current));
     final playing = current == track;
+    final downloaded = ref.watch(downloadsProvider.select((d) => d.has(track)));
+    final art = ref.watch(trackArtworkProvider(track));
     final scheme = Theme.of(context).colorScheme;
     return ListTile(
       onTap: onTap,
+      onLongPress: () =>
+          showTrackMenu(context, ref, track, playlistId: playlistId),
       leading: Row(
         mainAxisSize: MainAxisSize.min,
         children: [
           if (number != null)
             SizedBox(
               width: 28,
-              child: Text('$number', textAlign: TextAlign.center),
+              child: Text(
+                '$number',
+                textAlign: TextAlign.center,
+                style: const TextStyle(
+                  fontSize: 16,
+                  fontWeight: FontWeight.w700,
+                ),
+              ),
             ),
-          Artwork(track.artworkUrl),
+          if (number != null) const SizedBox(width: 6),
+          Artwork(art, size: 56, radius: 8),
         ],
       ),
       title: Text(
@@ -151,19 +196,35 @@ class TrackTile extends ConsumerWidget {
         overflow: TextOverflow.ellipsis,
         style: playing
             ? TextStyle(color: scheme.primary, fontWeight: FontWeight.w700)
-            : null,
+            : const TextStyle(fontWeight: FontWeight.w600),
       ),
-      subtitle: Text(
-        [
-          track.artist,
-          if (track.duration != null) formatDuration(track.duration!),
-        ].join(' · '),
-        maxLines: 1,
-        overflow: TextOverflow.ellipsis,
+      subtitle: Row(
+        children: [
+          if (downloaded)
+            Padding(
+              padding: const EdgeInsets.only(right: 4),
+              child: Icon(
+                Icons.download_done_rounded,
+                size: 16,
+                color: scheme.primary,
+              ),
+            ),
+          Expanded(
+            child: Text(
+              [
+                'Canción',
+                track.artist,
+                if (track.duration != null) formatDuration(track.duration!),
+              ].join(' · '),
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+            ),
+          ),
+        ],
       ),
       trailing: IconButton(
         tooltip: 'Opciones',
-        icon: const Icon(Icons.more_vert),
+        icon: const Icon(Icons.more_horiz_rounded),
         onPressed: () =>
             showTrackMenu(context, ref, track, playlistId: playlistId),
       ),
@@ -177,74 +238,105 @@ Future<void> showTrackMenu(
   Track track, {
   String? playlistId,
 }) {
-  return showModalBottomSheet<void>(
+  return showAppSheet<void>(
     context: context,
-    showDragHandle: true,
     builder: (sheet) => Consumer(
       builder: (context, ref, _) {
         final fav = ref.watch(isFavoriteProvider(track)).value ?? false;
+        final downloads = ref.watch(downloadsProvider);
+        final canDownload = ref.watch(downloadsSupportedProvider);
+        final progress = downloads.progressOf(track);
         void close() => Navigator.of(sheet).pop();
-        return SafeArea(
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              ListTile(
-                leading: Artwork(track.artworkUrl, size: 44),
-                title: Text(
-                  track.title,
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
-                ),
-                subtitle: Text(track.artist),
+        var i = 0;
+        return Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            SheetHeader(
+              leading: Artwork(
+                ref.watch(trackArtworkProvider(track)),
+                size: 56,
+                radius: 12,
               ),
-              const Divider(),
-              ListTile(
-                leading: Icon(fav ? Icons.favorite : Icons.favorite_border),
-                title: Text(
-                  fav ? 'Quitar de Favoritos' : 'Agregar a Favoritos',
-                ),
+              title: track.title,
+              subtitle: 'Canción · ${track.artist}',
+            ),
+            SheetAction(
+              index: i++,
+              icon: fav
+                  ? Icons.favorite_rounded
+                  : Icons.favorite_border_rounded,
+              highlighted: fav,
+              label: fav ? 'Quitar de Favoritos' : 'Agregar a Favoritos',
+              onTap: () {
+                close();
+                ref.read(libraryActionsProvider).toggleFavorite(track);
+              },
+            ),
+            SheetAction(
+              index: i++,
+              icon: Icons.playlist_add_rounded,
+              label: 'Agregar a una lista',
+              onTap: () {
+                close();
+                showAddToPlaylist(context, ref, track);
+              },
+            ),
+            SheetAction(
+              index: i++,
+              icon: Icons.queue_play_next_rounded,
+              label: 'Reproducir a continuación',
+              onTap: () {
+                close();
+                ref.read(playerProvider.notifier).playNext(track);
+              },
+            ),
+            SheetAction(
+              index: i++,
+              icon: Icons.add_to_queue_rounded,
+              label: 'Agregar a la cola',
+              onTap: () {
+                close();
+                ref.read(playerProvider.notifier).addToQueue(track);
+              },
+            ),
+            if (canDownload)
+              SheetAction(
+                index: i++,
+                icon: downloads.has(track)
+                    ? Icons.download_done_rounded
+                    : Icons.download_rounded,
+                highlighted: downloads.has(track),
+                label: downloads.has(track)
+                    ? 'Quitar descarga'
+                    : progress != null
+                    ? 'Descargando… ${(progress * 100).round()} %'
+                    : 'Descargar',
+                subtitle: downloads.has(track)
+                    ? 'Se puede escuchar sin internet'
+                    : null,
+                onTap: progress != null
+                    ? null
+                    : () {
+                        close();
+                        final d = ref.read(downloadsProvider.notifier);
+                        downloads.has(track)
+                            ? d.remove(track)
+                            : d.download(track);
+                      },
+              ),
+            if (playlistId != null)
+              SheetAction(
+                index: i++,
+                icon: Icons.remove_circle_outline_rounded,
+                label: 'Quitar de esta lista',
                 onTap: () {
                   close();
-                  ref.read(libraryActionsProvider).toggleFavorite(track);
+                  ref
+                      .read(libraryActionsProvider)
+                      .removeFromPlaylist(playlistId, track);
                 },
               ),
-              ListTile(
-                leading: const Icon(Icons.playlist_add),
-                title: const Text('Agregar a una lista'),
-                onTap: () {
-                  close();
-                  showAddToPlaylist(context, ref, track);
-                },
-              ),
-              ListTile(
-                leading: const Icon(Icons.queue_play_next),
-                title: const Text('Reproducir a continuación'),
-                onTap: () {
-                  close();
-                  ref.read(playerProvider.notifier).playNext(track);
-                },
-              ),
-              ListTile(
-                leading: const Icon(Icons.add_to_queue),
-                title: const Text('Agregar a la cola'),
-                onTap: () {
-                  close();
-                  ref.read(playerProvider.notifier).addToQueue(track);
-                },
-              ),
-              if (playlistId != null)
-                ListTile(
-                  leading: const Icon(Icons.remove_circle_outline),
-                  title: const Text('Quitar de esta lista'),
-                  onTap: () {
-                    close();
-                    ref
-                        .read(libraryActionsProvider)
-                        .removeFromPlaylist(playlistId, track);
-                  },
-                ),
-            ],
-          ),
+          ],
         );
       },
     ),
@@ -256,10 +348,8 @@ Future<void> showAddToPlaylist(
   WidgetRef ref,
   Track track,
 ) {
-  return showModalBottomSheet<void>(
+  return showAppSheet<void>(
     context: context,
-    showDragHandle: true,
-    isScrollControlled: true,
     builder: (sheet) => Consumer(
       builder: (context, ref, _) {
         final lists = ref.watch(playlistsProvider).value ?? const <Playlist>[];
@@ -269,47 +359,44 @@ Future<void> showAddToPlaylist(
           showAppMessage('Agregada a "$name"');
         }
 
-        return SafeArea(
-          child: ConstrainedBox(
-            constraints: BoxConstraints(
-              maxHeight: MediaQuery.sizeOf(context).height * 0.7,
+        var i = 0;
+        return Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            SheetHeader(
+              icon: Icons.playlist_add_rounded,
+              title: 'Agregar a una lista',
+              subtitle: track.title,
             ),
-            child: ListView(
-              shrinkWrap: true,
-              children: [
-                const Padding(
-                  padding: EdgeInsets.fromLTRB(16, 0, 16, 8),
-                  child: Text(
-                    'Agregar a una lista',
-                    style: TextStyle(fontSize: 18, fontWeight: FontWeight.w700),
-                  ),
-                ),
-                ListTile(
-                  leading: const PlaylistCover(
-                    covers: [],
-                    size: 48,
-                    icon: Icons.add,
-                  ),
-                  title: const Text('Nueva lista'),
-                  onTap: () async {
-                    final name = await askPlaylistName(context);
-                    if (name == null) return;
-                    final p = await ref
-                        .read(libraryActionsProvider)
-                        .createPlaylist(name);
-                    await add(p.id, p.name);
-                  },
-                ),
-                for (final p in lists)
-                  ListTile(
-                    leading: PlaylistCover(covers: p.covers, size: 48),
-                    title: Text(p.name),
-                    subtitle: Text('${p.trackCount} canciones'),
-                    onTap: () => add(p.id, p.name),
-                  ),
-              ],
+            SheetAction(
+              index: i++,
+              icon: Icons.add_rounded,
+              highlighted: true,
+              label: 'Nueva lista',
+              onTap: () async {
+                final name = await askPlaylistName(context);
+                if (name == null) return;
+                final p = await ref
+                    .read(libraryActionsProvider)
+                    .createPlaylist(name);
+                await add(p.id, p.name);
+              },
             ),
-          ),
+            for (final p in lists)
+              StaggeredIn(
+                index: i++,
+                child: ListTile(
+                  contentPadding: const EdgeInsets.symmetric(horizontal: 20),
+                  leading: PlaylistCover(covers: p.covers, size: 48),
+                  title: Text(
+                    p.name,
+                    style: const TextStyle(fontWeight: FontWeight.w600),
+                  ),
+                  subtitle: Text('${p.trackCount} canciones'),
+                  onTap: () => add(p.id, p.name),
+                ),
+              ),
+          ],
         );
       },
     ),

@@ -2,7 +2,8 @@
 
 App de música + red social estilo Instagram. **Flutter** (web, Android, escritorio),
 estado con **Riverpod**, rutas con **go_router**, backend **Supabase**, música desde
-**YouTube** (Data API v3 + `youtube_player_iframe`). UI y textos en español.
+**YouTube** (en Android: YouTube Music vía NewPipe, solo audio con portada del álbum;
+en la web: Data API v3 + `youtube_player_iframe`). UI y textos en español.
 
 ## Cómo trabajar en este repo (ahorro de tokens)
 
@@ -28,6 +29,7 @@ estado con **Riverpod**, rutas con **go_router**, backend **Supabase**, música 
 | `core/theme/theme_controller.dart` (30) | `themeControllerProvider`: paleta elegida (guardada) |
 | `core/theme/appearance_controller.dart` (49) | `appearanceProvider`: Sistema/Claro/Oscuro + negro puro OLED |
 | `shared/app_shell.dart` (116) | `AppShell` (barra inferior), `TopActions`, `ComingSoon` |
+| `shared/app_sheet.dart` (300) | `showAppSheet` (hoja flotante que no se corta con los botones de Android), `SheetHeader`, `SheetAction`, `StaggeredIn` (entrada escalonada) |
 
 ### Auth
 | Archivo | Contenido |
@@ -40,26 +42,27 @@ estado con **Riverpod**, rutas con **go_router**, backend **Supabase**, música 
 |---|---|
 | `features/music/data/music_source.dart` (98) | Modelo `Track`, `MusicSourceCapabilities`, contrato abstracto `MusicSource`, `Artist`, `ArtistCatalog` |
 | `features/music/data/youtube_music_source.dart` (172) | `YoutubeMusicSource` (API oficial, solo web y rankings), `cleanTitle`, `cleanArtist`, `parseIsoDuration`, `MusicSourceException` |
-| `features/music/data/youtube_direct_source.dart` (290) | `YoutubeDirectSource`: "modo personal" sin API ni cuota (búsqueda con `youtube_explode_dart`), artistas, `audioLinks()` (NewPipe primero, luego reservas) |
-| `features/music/data/newpipe_streams.dart` (75) | `MediaLink`, `StreamSet`, `NewPipeStreams`: canal `musicapp/newpipe` hacia NewPipe Extractor (Android) |
+| `features/music/data/youtube_direct_source.dart` (420) | `YoutubeDirectSource`: "modo personal" sin API ni cuota. En Android busca canciones y artistas en YouTube Music (NewPipe), `related` = radio de YouTube Music, `relatedArtists` (Deezer), `_songTrack`; en escritorio, videos con `youtube_explode_dart`. `audioLinks()` (NewPipe primero, luego reservas) |
+| `features/music/data/newpipe_streams.dart` (100) | `MediaLink`, `StreamSet`, `NewPipeStreams`: canal `musicapp/newpipe` hacia NewPipe Extractor (Android): `fetch` (enlaces), `musicSearch`, `radio` |
+| `features/music/data/artwork.dart` (205) | `sizedArtwork`, `youtubeSongArt`, `normalizeName`, `sameSong`, `CoverArtService` (portadas en alta de Deezer/Apple), `artworkOverridesProvider` (portadas mejores guardadas por canción), `trackArtworkProvider` |
+| `features/music/data/download_repository.dart` (300) | Descargas sin internet: `DownloadRepository` (archivos e índice), `downloadsProvider` / `DownloadController` (`download`, `downloadAll`, `remove`, `localAudio`), `formatBytes` |
 | `features/music/data/library_repository.dart` (373) | `Playlist`, `LibraryRepository` → `SupabaseLibraryRepository` (l. 58) y `LocalLibraryRepository` (l. 239, sin cuenta); favoritos, listas, historial |
-| `features/music/data/music_providers.dart` (170) | Providers: `backgroundAudioProvider`, `musicSourceProvider` (**aquí se cambia la fuente**: directa en móvil, API en web), `topTracksProvider`, `searchQuery/ResultsProvider`, `artistResultsProvider`, `artistTracksProvider`, `libraryRepositoryProvider`, `playbackEngineProvider`, favoritos/listas/recientes, `LibraryActions` |
+| `features/music/data/music_providers.dart` (300) | Providers: `backgroundAudioProvider`, `musicSourceProvider` (**aquí se cambia la fuente**: directa en móvil, API en web), `topTracksProvider`, `searchQuery/ResultsProvider`, `artistResultsProvider`, `relatedArtistsProvider`, `recommendationsProvider` ("Elegido para ti"), `artistTracksProvider`, `libraryRepositoryProvider`, `playbackEngineProvider` (solo audio en Android), `PlayerDeps` (+ portada mejor al sonar), favoritos/listas/recientes, `LibraryActions` |
 
 ### Música: reproductor
 | Archivo | Contenido |
 |---|---|
-| `features/music/player/playback_engine.dart` (55) | Contrato `PlaybackEngine`, `EngineStatus`, `RemoteControls`, `MediaMode`, `MediaModeSwitch` |
-| `features/music/player/audio_engine.dart` (260) | `BackgroundAudio` (audio_service: segundo plano y notificación), `AudioEngine` (just_audio, solo audio) |
-| `features/music/player/hybrid_engine.dart` (210) | `HybridEngine`: alterna Audio/Video (audio = `AudioEngine`, video = `YoutubeEngine`), pasa solo al otro modo si uno falla |
-| `features/music/player/youtube_engine.dart` (125) | `YoutubeEngine` (IFrame, web); `UnsupportedEngine` (Windows/Linux) |
-| `features/music/player/player_controller.dart` (303) | `PlaybackState`, `LoopMode`, `PlayerController` / `playerProvider`: cola, aleatorio, repetir, temporizador |
-| `features/music/player/player_ui.dart` (588) | `PlayerHost` (l. 20), `MiniPlayer` (l. 103), `FullPlayer` (l. 197), `MediaModeToggle` (botón Audio/Video), `showQueue`, `showSleepTimer` |
+| `features/music/player/playback_engine.dart` (55) | Contrato `PlaybackEngine` (`showsVideo`, `problem`), `EngineStatus`, `RemoteControls` (siguiente/anterior y corazón de la notificación) |
+| `features/music/player/audio_engine.dart` (380) | `BackgroundAudio` (audio_service: segundo plano y notificación con corazón · anterior · play · siguiente), `AudioEngine` (just_audio, solo audio; archivo local si está descargada) |
+| `features/music/player/youtube_engine.dart` (135) | `YoutubeEngine` (IFrame, web); `UnsupportedEngine` (Windows/Linux) |
+| `features/music/player/player_controller.dart` (340) | `PlaybackState`, `LoopMode`, `PlayerController` / `playerProvider`: cola, aleatorio, repetir, temporizador, `syncFavorite` |
+| `features/music/player/player_ui.dart` (1240) | `PlayerHost` (animación abrir/cerrar con resorte y arrastre, portada que viaja), `_AlbumArt`, `MiniPlayer`, `FullPlayer` (se acomoda al alto de la pantalla), `showQueue`, `showSleepTimer` (`_SleepTimerSheet`, pastillas y anillo) |
 
 ### Música: pantallas
 | Archivo | Contenido |
 |---|---|
-| `features/music/presentation/music_screens.dart` (498) | `MusicHomeScreen` (l. 23), `RankingsScreen` (l. 177), `LibraryScreen` (l. 198), `PlaylistScreen` (l. 260), `SearchScreen` (l. 397), `_ArtistRow`, `ArtistScreen`, `_TrackList` |
-| `features/music/presentation/music_widgets.dart` (348) | `formatDuration`, `Artwork`, `PlaylistCover`, `SectionTitle`, `TrackTile` (l. 112), `showTrackMenu` (l. 172), `showAddToPlaylist`, `askPlaylistName` |
+| `features/music/presentation/music_screens.dart` (650) | `MusicHomeScreen` ("Elegido para ti"), `RankingsScreen`, `LibraryScreen` (+ Descargas), `PlaylistScreen` (también Favoritos y Descargas; descargar lista), `SearchScreen` (Canciones, Artistas, Artistas relacionados), `_ArtistRow`, `ArtistScreen`, `_TrackList` |
+| `features/music/presentation/music_widgets.dart` (420) | `formatDuration`, `Artwork`, `artworkProvider`, `PlaylistCover`, `SectionTitle`, `TrackTile` ("Canción · artista"), `showTrackMenu`, `showAddToPlaylist`, `askPlaylistName` |
 
 ### Social
 | Archivo | Contenido |
@@ -93,7 +96,8 @@ Pantallas sueltas: `/login`, `/ajustes`, `/social/buscar`, `/social/perfil/edita
 - `test/`: pruebas; `fakes.dart` y `fake_social.dart` son dobles de prueba.
 - `.github/workflows/android-apk.yml`: compila el APK en GitHub Actions.
 - `.github/dependabot.yml`: PR diario si hay versión nueva de `youtube_explode_dart` o de NewPipe Extractor.
-- `android/app/src/main/kotlin/.../NewPipeBridge.kt` + `SimpleDownloader.kt`: NewPipe Extractor (versión en `android/app/build.gradle.kts`).
+- `android/app/src/main/kotlin/.../NewPipeBridge.kt` + `SimpleDownloader.kt`: NewPipe Extractor (versión en `android/app/build.gradle.kts`): `streams`, `musicSearch`, `radio`.
+- `android/app/src/main/res/raw/keep.xml`: evita que al compilar se borren los íconos de la notificación (sin él, en Android 9 los botones no se ven). Íconos en `res/drawable/ic_stat_music.xml` e `ic_notif_favorite*.xml`.
 - `env.json` (no se sube): claves; ver README.
 
 ## Convenciones

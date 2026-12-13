@@ -51,6 +51,26 @@ class NewPipeStreams {
     return set;
   }
 
+  /// Busca en YouTube Music. [filter]: `music_songs` o `music_artists`.
+  /// Cada resultado trae `type` ('song' o 'artist'), `id`, `thumb` y, según
+  /// el tipo, `title`, `artist`, `duration` (segundos) o `name`.
+  Future<List<Map<String, dynamic>>> musicSearch(
+    String query, {
+    String filter = 'music_songs',
+  }) async {
+    final raw = await _channel.invokeListMethod<Map>('musicSearch', {
+      'query': query,
+      'filter': filter,
+    });
+    return [for (final m in raw ?? const <Map>[]) m.cast<String, dynamic>()];
+  }
+
+  /// "Radio" de YouTube Music: canciones parecidas a [videoId].
+  Future<List<Map<String, dynamic>>> radio(String videoId) async {
+    final raw = await _channel.invokeListMethod<Map>('radio', {'id': videoId});
+    return [for (final m in raw ?? const <Map>[]) m.cast<String, dynamic>()];
+  }
+
   /// Olvida los enlaces guardados (por ejemplo, si caducaron).
   void forget(String videoId) => _cache.remove(videoId);
 
