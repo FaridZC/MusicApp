@@ -25,3 +25,10 @@ abstract class PlaybackEngine {
 
   void dispose();
 }
+
+/// Motores que reciben "siguiente/anterior" desde fuera de la app
+/// (notificación, pantalla de bloqueo, audífonos Bluetooth).
+abstract interface class RemoteControls {
+  /// +1 = siguiente, -1 = anterior.
+  Stream<int> get remoteSkips;
+}

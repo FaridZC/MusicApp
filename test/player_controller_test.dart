@@ -148,4 +148,14 @@ void main() {
     expect(state().current, a);
     expect(state().hasSleepTimer, isFalse);
   });
+
+  test('siguiente/anterior desde la notificación', () async {
+    await ctrl().playTracks([a, b, c]);
+    engine.skipsCtrl.add(1);
+    await pumpEventQueue();
+    expect(state().current, b);
+    engine.skipsCtrl.add(-1);
+    await pumpEventQueue();
+    expect(state().current, a);
+  });
 }

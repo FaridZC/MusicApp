@@ -72,17 +72,39 @@ cada uno su cuenta, búsquense con el ícono de personas en Social y síganse.
 - **Mensajes** 1 a 1 en tiempo real; se pueden enviar canciones.
 - **Perfil** con canción del momento, seguidores y publicaciones.
 
-## Límites de YouTube
+## Modo personal (Android): YouTube sin API
+
+En el celular la app lee YouTube directamente, como NewPipe, con la librería
+[`youtube_explode_dart`](https://pub.dev/packages/youtube_explode_dart):
+
+- **Búsqueda sin cuota** y con los mismos resultados que YouTube.
+- **Solo audio, en segundo plano y con la pantalla apagada**, con
+  notificación (anterior, pausa, siguiente) y controles de audífonos.
+- Los **rankings** usan la API si hay `YOUTUBE_API_KEY` (cuesta 1 unidad, no
+  100); si no, se arman con una búsqueda.
+- Es una vía no oficial: va contra las condiciones de YouTube, así que es
+  solo para uso personal, no para publicar en Google Play.
+
+**Si YouTube cambia algo y deja de funcionar:** casi siempre se arregla
+subiendo la versión de `youtube_explode_dart`. Dependabot
+(`.github/dependabot.yml`) lo revisa a diario y abre un PR solo; al hacer
+*Squash and merge* se compila un APK nuevo en *Releases*. A mano:
+`flutter pub upgrade youtube_explode_dart`.
+
+En **Huawei/EMUI**, si la música se corta con la pantalla apagada: Ajustes >
+Batería > Inicio de aplicaciones > Music App > *Gestionar manualmente* y
+activar las tres opciones.
+
+## Web: límites de la API de YouTube
+
+En la web el navegador no permite leer YouTube directamente, así que allí se
+usa la YouTube Data API y el reproductor oficial:
 
 - El reproductor de YouTube debe estar visible: no hay audio en segundo plano
   ni descargas.
 - Cuota gratis: 10,000 unidades al día; una búsqueda cuesta 100.
-- El reproductor embebido funciona en web, Android, iOS y macOS. En Windows y
-  Linux todavía no hay reproductor de YouTube embebido: la app abre, pero
-  muestra un aviso en lugar del video.
-- YouTube pide que su reproductor mida al menos 200×200 px; el mini
-  reproductor es más pequeño. Para uso personal funciona, pero hay que
-  ajustarlo antes de publicar.
+- En Windows y Linux todavía no hay reproductor: la app abre, pero muestra un
+  aviso en lugar del video.
 
 ## Pruebas
 

@@ -12,7 +12,11 @@ Track track(String id, {String artist = 'Artista'}) => Track(
   duration: const Duration(minutes: 3),
 );
 
-class FakeEngine implements PlaybackEngine {
+class FakeEngine implements PlaybackEngine, RemoteControls {
+  final skipsCtrl = StreamController<int>.broadcast(sync: true);
+  @override
+  Stream<int> get remoteSkips => skipsCtrl.stream;
+
   final statusCtrl = StreamController<EngineStatus>.broadcast(sync: true);
   final positionCtrl = StreamController<Duration>.broadcast(sync: true);
   final loaded = <Track>[];

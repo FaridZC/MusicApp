@@ -1,0 +1,14 @@
+# Revisa cada día si hay versión nueva de la librería que lee YouTube.
+# Cuando YouTube cambia algo y la app deja de buscar o reproducir, sus
+# autores suelen arreglarlo en pocos días: Dependabot abre un PR con la
+# versión nueva, y al hacer "Squash and merge" se compila un APK nuevo.
+version: 2
+updates:
+  - package-ecosystem: "pub"
+    directory: "/"
+    schedule:
+      interval: "daily"
+    allow:
+      - dependency-name: "youtube_explode_dart"
+    commit-message:
+      prefix: "Actualizar lector de YouTube"

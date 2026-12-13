@@ -93,6 +93,9 @@ class PlayerController extends Notifier<PlaybackState> {
           }
         }),
       );
+    if (engine case final RemoteControls remote) {
+      _subs.add(remote.remoteSkips.listen((d) => d > 0 ? next() : previous()));
+    }
     ref.onDispose(() {
       for (final s in _subs) {
         s.cancel();
