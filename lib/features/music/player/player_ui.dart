@@ -277,9 +277,9 @@ class _AlbumArt extends ConsumerWidget {
           borderRadius: BorderRadius.circular(radius),
           boxShadow: [
             BoxShadow(
-              color: Colors.black.withValues(alpha: 0.35 * openness),
-              blurRadius: 30 * openness,
-              offset: Offset(0, 14 * openness),
+              color: Colors.black.withValues(alpha: 0.25 * openness),
+              blurRadius: 28 * openness,
+              offset: Offset(0, 8 * openness),
             ),
           ],
         ),

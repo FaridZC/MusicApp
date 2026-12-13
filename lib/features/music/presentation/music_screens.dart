@@ -57,12 +57,16 @@ class MusicHomeScreen extends ConsumerWidget {
             if (recent.isNotEmpty) ...[
               const SectionTitle('Escuchado recientemente'),
               _TrackCarousel(tracks: recent),
-              const SectionTitle('Elegido para ti'),
-              _TrackList(
-                provider: recommendationsProvider,
-                limit: 8,
-                numbered: true,
-              ),
+              // Se oculta si todavía no hay nada que recomendar.
+              if (ref.watch(recommendationsProvider).value?.isEmpty !=
+                  true) ...[
+                const SectionTitle('Elegido para ti'),
+                _TrackList(
+                  provider: recommendationsProvider,
+                  limit: 8,
+                  numbered: true,
+                ),
+              ],
             ],
             SectionTitle(
               'Top canciones · ${AppConfig.defaultRegion}',
