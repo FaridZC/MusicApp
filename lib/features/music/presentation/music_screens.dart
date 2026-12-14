@@ -1,10 +1,15 @@
+import 'dart:async';
+
 import 'package:flutter/foundation.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../../../core/config.dart';
+import '../../../core/messenger.dart';
 import '../../../shared/app_shell.dart';
+import '../../social/data/social_providers.dart';
+import '../../social/presentation/social_widgets.dart' show friendlyError;
 import '../data/artwork.dart';
 import '../data/download_repository.dart';
 import '../data/library_repository.dart';
@@ -335,11 +340,29 @@ class PlaylistScreen extends ConsumerWidget {
                 } else if (v == 'delete') {
                   await actions.deletePlaylist(id);
                   if (context.mounted) context.go('/musica/biblioteca');
+                } else if (v == 'share') {
+                  try {
+                    await ref.read(socialActionsProvider).sharePlaylist(id);
+                    showAppMessage('Lista publicada en Social');
+                  } catch (e) {
+                    showAppMessage('No se pudo publicar: ${friendlyError(e)}');
+                  }
                 }
               },
-              itemBuilder: (_) => const [
-                PopupMenuItem(value: 'rename', child: Text('Cambiar nombre')),
-                PopupMenuItem(value: 'delete', child: Text('Eliminar lista')),
+              itemBuilder: (_) => [
+                const PopupMenuItem(
+                  value: 'rename',
+                  child: Text('Cambiar nombre'),
+                ),
+                if (ref.read(socialRepositoryProvider) != null)
+                  const PopupMenuItem(
+                    value: 'share',
+                    child: Text('Compartir en Social'),
+                  ),
+                const PopupMenuItem(
+                  value: 'delete',
+                  child: Text('Eliminar lista'),
+                ),
               ],
             ),
         ],
@@ -439,6 +462,27 @@ class PlaylistScreen extends ConsumerWidget {
             ),
           ),
           const SizedBox(height: 16),
+          if (isDownloads)
+            switch (ref.watch(missingDownloadsProvider).value) {
+              final missing? when missing.isNotEmpty => Card(
+                margin: const EdgeInsets.fromLTRB(16, 0, 16, 12),
+                child: ListTile(
+                  leading: const Icon(Icons.devices_rounded),
+                  title: Text(
+                    '${missing.length} canciones descargadas en otro celular',
+                  ),
+                  subtitle: const Text('Bájalas también aquí'),
+                  trailing: IconButton.filledTonal(
+                    tooltip: 'Descargar',
+                    icon: const Icon(Icons.download_rounded),
+                    onPressed: () => ref
+                        .read(downloadsProvider.notifier)
+                        .downloadAll(missing),
+                  ),
+                ),
+              ),
+              _ => const SizedBox.shrink(),
+            },
           if (tracksAsync.isLoading && tracks.isEmpty)
             const Center(child: CircularProgressIndicator())
           else if (tracks.isEmpty)
@@ -470,18 +514,82 @@ class SearchScreen extends ConsumerStatefulWidget {
   ConsumerState<SearchScreen> createState() => _SearchScreenState();
 }
 
+/// Búsqueda en vivo: mientras escribes salen sugerencias (como en YouTube)
+/// y, al dejar de escribir un momento, los resultados se actualizan solos.
 class _SearchScreenState extends ConsumerState<SearchScreen> {
-  final _controller = TextEditingController();
+  late final _controller = TextEditingController(
+    text: ref.read(searchQueryProvider),
+  );
+  final _focus = FocusNode();
+  Timer? _debounce;
+  String _typed = '';
+
+  static const _liveDelay = Duration(milliseconds: 450);
+
+  @override
+  void initState() {
+    super.initState();
+    _typed = _controller.text;
+    _focus.addListener(() => setState(() {}));
+  }
 
   @override
   void dispose() {
+    _debounce?.cancel();
     _controller.dispose();
+    _focus.dispose();
     super.dispose();
+  }
+
+  void _onChanged(String v) {
+    setState(() => _typed = v);
+    _debounce?.cancel();
+    _debounce = Timer(_liveDelay, () {
+      if (mounted) ref.read(searchQueryProvider.notifier).set(v.trim());
+    });
+  }
+
+  /// Busca ya (Enter, sugerencia o búsqueda reciente) y la guarda.
+  void _searchNow(String v) {
+    _debounce?.cancel();
+    _controller
+      ..text = v
+      ..selection = TextSelection.collapsed(offset: v.length);
+    setState(() => _typed = v);
+    ref.read(searchQueryProvider.notifier).set(v.trim());
+    ref.read(recentSearchesProvider.notifier).add(v);
+    _focus.unfocus();
+  }
+
+  /// Pega la sugerencia en el buscador para seguir escribiendo.
+  void _fill(String v) {
+    final text = '$v ';
+    _controller
+      ..text = text
+      ..selection = TextSelection.collapsed(offset: text.length);
+    _onChanged(text);
+  }
+
+  void _clear() {
+    _debounce?.cancel();
+    _controller.clear();
+    setState(() => _typed = '');
+    ref.read(searchQueryProvider.notifier).set('');
+    _focus.requestFocus();
   }
 
   @override
   Widget build(BuildContext context) {
     final query = ref.watch(searchQueryProvider);
+    final typed = _typed.trim();
+    final suggestions = typed.isEmpty || !_focus.hasFocus
+        ? const <String>[]
+        : (ref.watch(searchSuggestionsProvider(typed)).value ??
+                  const <String>[])
+              .take(6)
+              .toList();
+    final recent = typed.isEmpty ? ref.watch(recentSearchesProvider) : const [];
+
     return Scaffold(
       appBar: AppBar(
         title: const Text('Buscar'),
@@ -489,20 +597,59 @@ class _SearchScreenState extends ConsumerState<SearchScreen> {
       ),
       body: ListView(
         padding: _bottomSpace,
+        keyboardDismissBehavior: ScrollViewKeyboardDismissBehavior.onDrag,
         children: [
           Padding(
             padding: const EdgeInsets.all(16),
             child: TextField(
               controller: _controller,
+              focusNode: _focus,
               textInputAction: TextInputAction.search,
-              decoration: const InputDecoration(
+              decoration: InputDecoration(
                 hintText: 'Canciones o artistas',
-                prefixIcon: Icon(Icons.search),
+                prefixIcon: const Icon(Icons.search),
+                suffixIcon: _typed.isEmpty
+                    ? null
+                    : IconButton(
+                        tooltip: 'Borrar',
+                        icon: const Icon(Icons.close),
+                        onPressed: _clear,
+                      ),
               ),
-              onSubmitted: (v) => ref.read(searchQueryProvider.notifier).set(v),
+              onChanged: _onChanged,
+              onSubmitted: _searchNow,
             ),
           ),
-          if (query.isNotEmpty) ...[
+          for (final s in suggestions)
+            ListTile(
+              dense: true,
+              leading: const Icon(Icons.search),
+              title: Text(s, maxLines: 1, overflow: TextOverflow.ellipsis),
+              trailing: IconButton(
+                tooltip: 'Completar',
+                icon: const Icon(Icons.north_west, size: 20),
+                onPressed: () => _fill(s),
+              ),
+              onTap: () => _searchNow(s),
+            ),
+          if (recent.isNotEmpty) ...[
+            const SectionTitle('Búsquedas recientes'),
+            for (final r in recent)
+              ListTile(
+                dense: true,
+                leading: const Icon(Icons.history),
+                title: Text(r, maxLines: 1, overflow: TextOverflow.ellipsis),
+                trailing: IconButton(
+                  tooltip: 'Quitar',
+                  icon: const Icon(Icons.close, size: 20),
+                  onPressed: () =>
+                      ref.read(recentSearchesProvider.notifier).remove(r),
+                ),
+                onTap: () => _searchNow(r),
+              ),
+          ],
+          if (query.isNotEmpty && typed.isNotEmpty) ...[
+            if (suggestions.isNotEmpty) const Divider(height: 24),
             const SectionTitle('Canciones'),
             _TrackList(provider: searchResultsProvider, single: true),
             const _ArtistRow(),

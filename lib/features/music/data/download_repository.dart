@@ -217,6 +217,20 @@ final downloadRepositoryProvider = Provider<DownloadRepository>(
   (ref) => DownloadRepository(),
 );
 
+/// Canciones que descargaste en otro celular (con tu cuenta) y que aquí
+/// todavía no están.
+final missingDownloadsProvider = FutureProvider<List<Track>>((ref) async {
+  if (!ref.watch(downloadsSupportedProvider)) return const [];
+  ref.watch(downloadsProvider.select((d) => d.items.length));
+  final local = ref.read(downloadsProvider);
+  try {
+    final saved = await ref.watch(libraryRepositoryProvider).savedDownloads();
+    return saved.where((t) => !local.has(t)).toList();
+  } catch (_) {
+    return const [];
+  }
+});
+
 class DownloadController extends Notifier<DownloadsState> {
   @override
   DownloadsState build() {
@@ -257,6 +271,7 @@ class DownloadController extends Notifier<DownloadsState> {
         items: {track.key: d, ...state.items},
         progress: {...state.progress}..remove(track.key),
       );
+      _remember(track, true);
       if (!quiet) showAppMessage('Descargada: ${track.title}');
     } catch (e) {
       state = DownloadsState(
@@ -283,7 +298,18 @@ class DownloadController extends Notifier<DownloadsState> {
     showAppMessage('Descarga terminada');
   }
 
+  /// Anota la descarga en tu cuenta, para poder repetirla en otro celular.
+  void _remember(Track track, bool value) {
+    unawaited(
+      ref
+          .read(libraryRepositoryProvider)
+          .setSavedDownload(track, value)
+          .catchError((Object _) {}),
+    );
+  }
+
   Future<void> remove(Track track) async {
+    _remember(track, false);
     await _repo.delete(track);
     state = DownloadsState(
       items: {...state.items}..remove(track.key),

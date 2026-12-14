@@ -1,6 +1,7 @@
-import 'dart:typed_data';
-
+import 'package:cached_network_image/cached_network_image.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:flutter_riverpod/misc.dart' show ProviderListenable;
 import 'package:go_router/go_router.dart';
 import 'package:image_picker/image_picker.dart';
 import 'package:material_ui/material_ui.dart';
@@ -8,9 +9,11 @@ import 'package:material_ui/material_ui.dart';
 import '../../music/data/music_providers.dart';
 import '../../music/data/music_source.dart';
 import '../../music/player/player_controller.dart';
+import '../../../core/messenger.dart';
 import '../../music/presentation/music_widgets.dart';
 import '../data/social_models.dart';
 import '../data/social_providers.dart';
+import 'story_layers.dart';
 
 class UserAvatar extends StatelessWidget {
   const UserAvatar(this.profile, {super.key, this.radius = 20});
@@ -24,7 +27,7 @@ class UserAvatar extends StatelessWidget {
     return CircleAvatar(
       radius: radius,
       backgroundColor: scheme.primary,
-      foregroundImage: url == null ? null : NetworkImage(url),
+      foregroundImage: url == null ? null : CachedNetworkImageProvider(url),
       child: Text(
         profile.name.characters.first.toUpperCase(),
         style: TextStyle(color: scheme.onPrimary, fontSize: radius * 0.8),
@@ -288,11 +291,16 @@ class _TrackPickerState extends ConsumerState<_TrackPicker> {
 /// Imagen elegida de la galería.
 typedef PickedImage = ({Uint8List bytes, String ext});
 
-Future<PickedImage?> pickImage() async {
+/// Elige una foto y la comprime (máx. 1280 px, calidad 75): una foto de
+/// 4 MB queda en unos 200 KB, para cuidar el espacio de Supabase.
+Future<PickedImage?> pickImage({
+  ImageSource source = ImageSource.gallery,
+}) async {
   final file = await ImagePicker().pickImage(
-    source: ImageSource.gallery,
-    maxWidth: 1440,
-    imageQuality: 85,
+    source: source,
+    maxWidth: 1280,
+    maxHeight: 1280,
+    imageQuality: 75,
   );
   if (file == null) return null;
   final name = file.name;
@@ -333,15 +341,67 @@ class SocialGuard extends ConsumerWidget {
   }
 }
 
-class PostCard extends ConsumerWidget {
+class PostCard extends ConsumerStatefulWidget {
   const PostCard({super.key, required this.post});
   final Post post;
 
   @override
-  Widget build(BuildContext context, WidgetRef ref) {
+  ConsumerState<PostCard> createState() => _PostCardState();
+}
+
+class _PostCardState extends ConsumerState<PostCard>
+    with SingleTickerProviderStateMixin {
+  /// Corazón grande que aparece con doble toque.
+  late final AnimationController _heart = AnimationController(
+    vsync: this,
+    duration: const Duration(milliseconds: 750),
+  );
+
+  /// Me gusta local mientras responde el servidor.
+  bool? _liked;
+
+  @override
+  void dispose() {
+    _heart.dispose();
+    super.dispose();
+  }
+
+  @override
+  void didUpdateWidget(PostCard old) {
+    super.didUpdateWidget(old);
+    if (old.post.likedByMe != widget.post.likedByMe) _liked = null;
+  }
+
+  Post get post => widget.post;
+  bool get _isLiked => _liked ?? post.likedByMe;
+  int get _likes =>
+      post.likeCount +
+      (_liked == null || _liked == post.likedByMe ? 0 : (_liked! ? 1 : -1));
+
+  Future<void> _setLiked(bool value) async {
+    HapticFeedback.lightImpact();
+    setState(() => _liked = value);
+    try {
+      await ref.read(socialActionsProvider).setLiked(post.id, value);
+    } catch (e) {
+      if (mounted) setState(() => _liked = null);
+      showAppMessage('No se pudo dar me gusta: ${friendlyError(e)}');
+    }
+  }
+
+  void _doubleTap() {
+    _heart.forward(from: 0);
+    if (!_isLiked) _setLiked(true);
+  }
+
+  @override
+  Widget build(BuildContext context) {
     final myId = ref.watch(socialRepositoryProvider)?.myId;
     final actions = ref.read(socialActionsProvider);
     final scheme = Theme.of(context).colorScheme;
+    final image = post.mediaUrl ?? post.track?.artworkUrl;
+    final hasVisual = image != null || post.overlays.isNotEmpty;
+
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
@@ -353,35 +413,99 @@ class PostCard extends ConsumerWidget {
           ),
           subtitle: Text(timeAgo(post.createdAt)),
           onTap: () => context.push('/social/u/${post.author.id}'),
-          trailing: post.author.id == myId
-              ? PopupMenuButton<String>(
-                  tooltip: 'Opciones',
-                  onSelected: (_) => actions.deletePost(post.id),
-                  itemBuilder: (_) => const [
-                    PopupMenuItem(
-                      value: 'delete',
-                      child: Text('Eliminar publicación'),
-                    ),
-                  ],
-                )
-              : null,
+          trailing: PopupMenuButton<String>(
+            tooltip: 'Opciones',
+            onSelected: (v) async {
+              switch (v) {
+                case 'send':
+                  await showShareSheet(context, post: post);
+                case 'likes':
+                  await showPeopleSheet(
+                    context,
+                    title: 'Me gusta',
+                    provider: likersProvider(post.id),
+                  );
+                case 'delete':
+                  await actions.deletePost(post.id);
+              }
+            },
+            itemBuilder: (_) => [
+              const PopupMenuItem(value: 'send', child: Text('Enviar a…')),
+              const PopupMenuItem(
+                value: 'likes',
+                child: Text('Ver a quién le gusta'),
+              ),
+              if (post.author.id == myId)
+                const PopupMenuItem(
+                  value: 'delete',
+                  child: Text('Eliminar publicación'),
+                ),
+            ],
+          ),
         ),
-        if (post.mediaUrl != null)
-          AspectRatio(
-            aspectRatio: 1,
-            child: Image.network(post.mediaUrl!, fit: BoxFit.cover),
-          )
-        else if (post.track != null)
-          AspectRatio(
-            aspectRatio: 1,
-            child: Image.network(
-              post.track!.artworkUrl ?? '',
-              fit: BoxFit.cover,
-              errorBuilder: (_, _, _) =>
-                  ColoredBox(color: scheme.surfaceContainer),
+        if (hasVisual)
+          GestureDetector(
+            onDoubleTap: _doubleTap,
+            child: AspectRatio(
+              aspectRatio: 1,
+              child: Stack(
+                fit: StackFit.expand,
+                children: [
+                  if (image != null)
+                    CachedNetworkImage(
+                      imageUrl: image,
+                      fit: BoxFit.cover,
+                      placeholder: (_, _) =>
+                          ColoredBox(color: scheme.surfaceContainer),
+                      errorWidget: (_, _, _) =>
+                          ColoredBox(color: scheme.surfaceContainer),
+                    )
+                  else
+                    ColoredBox(color: scheme.surfaceContainerHigh),
+                  if (post.overlays.isNotEmpty)
+                    LayersView(
+                      layers: post.overlays,
+                      track: post.track,
+                      onSongTap: post.track == null
+                          ? null
+                          : () => showSongSheet(context, ref, post.track!),
+                    ),
+                  Center(
+                    child: AnimatedBuilder(
+                      animation: _heart,
+                      builder: (_, _) {
+                        final t = _heart.value;
+                        if (t == 0 || t == 1) return const SizedBox.shrink();
+                        final scale = Curves.elasticOut.transform(
+                          (t * 2).clamp(0.0, 1.0),
+                        );
+                        return Opacity(
+                          opacity: t < 0.7 ? 1 : (1 - t) / 0.3,
+                          child: Transform.scale(
+                            scale: scale,
+                            child: const Icon(
+                              Icons.favorite,
+                              color: Colors.white,
+                              size: 110,
+                              shadows: [
+                                Shadow(blurRadius: 20, color: Colors.black38),
+                              ],
+                            ),
+                          ),
+                        );
+                      },
+                    ),
+                  ),
+                ],
+              ),
             ),
           ),
-        if (post.track != null)
+        if (post.playlist != null)
+          Padding(
+            padding: const EdgeInsets.fromLTRB(12, 10, 12, 0),
+            child: SharedPlaylistCard(playlist: post.playlist!),
+          ),
+        if (post.track != null && !post.overlays.any((o) => o.isSong))
           Padding(
             padding: const EdgeInsets.fromLTRB(12, 10, 12, 0),
             child: SongChip(post.track!),
@@ -389,21 +513,44 @@ class PostCard extends ConsumerWidget {
         Row(
           children: [
             IconButton(
-              tooltip: post.likedByMe ? 'Ya no me gusta' : 'Me gusta',
-              icon: Icon(
-                post.likedByMe ? Icons.favorite : Icons.favorite_border,
-                color: post.likedByMe ? scheme.primary : null,
+              tooltip: _isLiked ? 'Ya no me gusta' : 'Me gusta',
+              icon: AnimatedSwitcher(
+                duration: const Duration(milliseconds: 250),
+                transitionBuilder: (c, a) =>
+                    ScaleTransition(scale: a, child: c),
+                child: Icon(
+                  _isLiked ? Icons.favorite : Icons.favorite_border,
+                  key: ValueKey(_isLiked),
+                  color: _isLiked ? scheme.primary : null,
+                ),
               ),
-              onPressed: () => actions.setLiked(post.id, !post.likedByMe),
+              onPressed: () => _setLiked(!_isLiked),
             ),
-            Text('${post.likeCount}'),
+            InkWell(
+              borderRadius: BorderRadius.circular(8),
+              onTap: () => showPeopleSheet(
+                context,
+                title: 'Me gusta',
+                provider: likersProvider(post.id),
+              ),
+              child: Padding(
+                padding: const EdgeInsets.all(4),
+                child: Text('$_likes'),
+              ),
+            ),
             const SizedBox(width: 8),
             IconButton(
               tooltip: 'Comentarios',
               icon: const Icon(Icons.chat_bubble_outline),
-              onPressed: () => showComments(context, post.id),
+              onPressed: () => showComments(context, post),
             ),
             Text('${post.commentCount}'),
+            const Spacer(),
+            IconButton(
+              tooltip: 'Enviar a…',
+              icon: const Icon(Icons.send_outlined),
+              onPressed: () => showShareSheet(context, post: post),
+            ),
           ],
         ),
         if (post.caption != null && post.caption!.isNotEmpty)
@@ -427,8 +574,75 @@ class PostCard extends ConsumerWidget {
   }
 }
 
-Future<void> showComments(BuildContext context, String postId) {
+/// Tarjeta de una lista de reproducción compartida.
+class SharedPlaylistCard extends ConsumerWidget {
+  const SharedPlaylistCard({super.key, required this.playlist});
+  final SharedPlaylist playlist;
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final scheme = Theme.of(context).colorScheme;
+    final tracks = ref.watch(sharedPlaylistTracksProvider(playlist.id)).value;
+    return Material(
+      color: scheme.secondaryContainer,
+      borderRadius: BorderRadius.circular(16),
+      clipBehavior: Clip.antiAlias,
+      child: InkWell(
+        onTap: () => context.push(
+          Uri(
+            path: '/social/lista/${playlist.id}',
+            queryParameters: {'nombre': playlist.name},
+          ).toString(),
+        ),
+        child: Padding(
+          padding: const EdgeInsets.all(12),
+          child: Row(
+            children: [
+              PlaylistCover(
+                covers: [
+                  for (final t in (tracks ?? const <Track>[]).take(4))
+                    ?t.artworkUrl,
+                ],
+                size: 56,
+              ),
+              const SizedBox(width: 12),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      playlist.name,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: const TextStyle(fontWeight: FontWeight.w800),
+                    ),
+                    Text(
+                      tracks == null
+                          ? 'Lista de reproducción'
+                          : 'Lista · ${tracks.length} canciones',
+                    ),
+                  ],
+                ),
+              ),
+              IconButton.filled(
+                tooltip: 'Reproducir lista',
+                icon: const Icon(Icons.play_arrow_rounded),
+                onPressed: tracks == null || tracks.isEmpty
+                    ? null
+                    : () =>
+                          ref.read(playerProvider.notifier).playTracks(tracks),
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+Future<void> showComments(BuildContext context, Post post) {
   final controller = TextEditingController();
+  final focus = FocusNode();
   return showModalBottomSheet<void>(
     context: context,
     // Por encima de la barra inferior y del mini reproductor.
@@ -437,12 +651,27 @@ Future<void> showComments(BuildContext context, String postId) {
     isScrollControlled: true,
     builder: (sheet) => Consumer(
       builder: (context, ref, _) {
-        final comments = ref.watch(commentsProvider(postId));
+        final comments = ref.watch(commentsProvider(post.id));
+        final myId = ref.watch(socialRepositoryProvider)?.myId;
+        final actions = ref.read(socialActionsProvider);
         Future<void> send() async {
           final text = controller.text.trim();
           if (text.isEmpty) return;
           controller.clear();
-          await ref.read(socialActionsProvider).addComment(postId, text);
+          try {
+            await actions.addComment(post.id, text);
+          } catch (e) {
+            showAppMessage('No se pudo comentar: ${friendlyError(e)}');
+          }
+        }
+
+        void reply(Comment c) {
+          controller
+            ..text = '@${c.author.username} '
+            ..selection = TextSelection.collapsed(
+              offset: c.author.username.length + 2,
+            );
+          focus.requestFocus();
         }
 
         return Padding(
@@ -461,7 +690,10 @@ Future<void> showComments(BuildContext context, String postId) {
                   Expanded(
                     child: switch (comments) {
                       AsyncData(:final value) when value.isEmpty =>
-                        const Center(child: Text('Sé el primero en comentar.')),
+                        const EmptyState(
+                          icon: Icons.chat_bubble_outline,
+                          text: 'Sé el primero en comentar.',
+                        ),
                       AsyncData(:final value) => ListView(
                         children: [
                           for (final c in value)
@@ -480,18 +712,49 @@ Future<void> showComments(BuildContext context, String postId) {
                                   ],
                                 ),
                               ),
-                              subtitle: Text(timeAgo(c.createdAt)),
+                              subtitle: Row(
+                                children: [
+                                  Text(timeAgo(c.createdAt)),
+                                  const SizedBox(width: 12),
+                                  GestureDetector(
+                                    onTap: () => reply(c),
+                                    child: const Text(
+                                      'Responder',
+                                      style: TextStyle(
+                                        fontWeight: FontWeight.w700,
+                                      ),
+                                    ),
+                                  ),
+                                ],
+                              ),
+                              trailing:
+                                  c.author.id == myId || post.author.id == myId
+                                  ? IconButton(
+                                      tooltip: 'Eliminar comentario',
+                                      icon: const Icon(
+                                        Icons.delete_outline,
+                                        size: 20,
+                                      ),
+                                      onPressed: () =>
+                                          actions.deleteComment(post.id, c.id),
+                                    )
+                                  : null,
                             ),
                         ],
                       ),
-                      AsyncError(:final error) => Center(child: Text('$error')),
-                      _ => const Center(child: CircularProgressIndicator()),
+                      AsyncError(:final error) => ErrorView(
+                        error: error,
+                        onRetry: () =>
+                            ref.invalidate(commentsProvider(post.id)),
+                      ),
+                      _ => const SkeletonList(count: 4),
                     },
                   ),
                   Padding(
                     padding: const EdgeInsets.all(12),
                     child: TextField(
                       controller: controller,
+                      focusNode: focus,
                       textInputAction: TextInputAction.send,
                       onSubmitted: (_) => send(),
                       decoration: InputDecoration(
@@ -512,6 +775,369 @@ Future<void> showComments(BuildContext context, String postId) {
       },
     ),
   );
+}
+
+/// Lista de personas (quién dio me gusta, seguidores…) en una hoja.
+Future<void> showPeopleSheet(
+  BuildContext context, {
+  required String title,
+  required ProviderListenable<AsyncValue<List<Profile>>> provider,
+}) {
+  return showModalBottomSheet<void>(
+    context: context,
+    useRootNavigator: true,
+    showDragHandle: true,
+    isScrollControlled: true,
+    builder: (sheet) => SafeArea(
+      child: SizedBox(
+        height: MediaQuery.sizeOf(context).height * 0.6,
+        child: Column(
+          children: [
+            Text(
+              title,
+              style: const TextStyle(fontSize: 18, fontWeight: FontWeight.w700),
+            ),
+            Expanded(
+              child: Consumer(
+                builder: (context, ref, _) => switch (ref.watch(provider)) {
+                  AsyncData(:final value) when value.isEmpty =>
+                    const EmptyState(
+                      icon: Icons.people_outline,
+                      text: 'Nadie todavía.',
+                    ),
+                  AsyncData(:final value) => ListView(
+                    children: [
+                      for (final p in value)
+                        PersonTile(
+                          profile: p,
+                          onTap: () {
+                            Navigator.of(sheet).pop();
+                            context.push('/social/u/${p.id}');
+                          },
+                        ),
+                    ],
+                  ),
+                  AsyncError(:final error) => ErrorView(error: error),
+                  _ => const SkeletonList(count: 4),
+                },
+              ),
+            ),
+          ],
+        ),
+      ),
+    ),
+  );
+}
+
+/// Fila de una persona con su botón Seguir/Siguiendo.
+class PersonTile extends ConsumerWidget {
+  const PersonTile({super.key, required this.profile, this.onTap});
+  final Profile profile;
+  final VoidCallback? onTap;
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final myId = ref.watch(socialRepositoryProvider)?.myId;
+    final isMe = profile.id == myId;
+    final following = isMe
+        ? false
+        : ref.watch(isFollowingProvider(profile.id)).value;
+    final actions = ref.read(socialActionsProvider);
+    return ListTile(
+      leading: UserAvatar(profile),
+      title: Text(profile.name, maxLines: 1, overflow: TextOverflow.ellipsis),
+      subtitle: Text('@${profile.username}'),
+      onTap: onTap ?? () => context.push('/social/u/${profile.id}'),
+      trailing: isMe || following == null
+          ? null
+          : following
+          ? OutlinedButton(
+              onPressed: () => actions.setFollowing(profile.id, false),
+              child: const Text('Siguiendo'),
+            )
+          : FilledButton(
+              onPressed: () => actions.setFollowing(profile.id, true),
+              child: const Text('Seguir'),
+            ),
+    );
+  }
+}
+
+/// Enviar una canción o publicación por mensaje a alguien.
+Future<void> showShareSheet(BuildContext context, {Track? track, Post? post}) {
+  return showModalBottomSheet<void>(
+    context: context,
+    useRootNavigator: true,
+    showDragHandle: true,
+    isScrollControlled: true,
+    builder: (sheet) => Consumer(
+      builder: (context, ref, _) {
+        final repo = ref.watch(socialRepositoryProvider);
+        if (repo == null) {
+          return const SizedBox(
+            height: 160,
+            child: EmptyState(
+              icon: Icons.lock_outline,
+              text: 'Inicia sesión para enviar mensajes.',
+            ),
+          );
+        }
+        final convs = ref.watch(conversationsProvider).value ?? const [];
+        final following = ref.watch(followingProvider(repo.myId)).value ?? [];
+        final people = <String, Profile>{
+          for (final c in convs) c.other.id: c.other,
+          for (final p in following) p.id: p,
+        }.values.toList();
+        return SafeArea(
+          child: SizedBox(
+            height: MediaQuery.sizeOf(context).height * 0.55,
+            child: Column(
+              children: [
+                const Text(
+                  'Enviar a…',
+                  style: TextStyle(fontSize: 18, fontWeight: FontWeight.w700),
+                ),
+                Expanded(
+                  child: people.isEmpty
+                      ? const EmptyState(
+                          icon: Icons.send_outlined,
+                          text:
+                              'Sigue a alguien o abre un chat para poder '
+                              'enviarle canciones.',
+                        )
+                      : ListView(
+                          children: [
+                            for (final p in people)
+                              ListTile(
+                                leading: UserAvatar(p),
+                                title: Text(p.name),
+                                subtitle: Text('@${p.username}'),
+                                trailing: const Icon(Icons.send_rounded),
+                                onTap: () async {
+                                  Navigator.of(sheet).pop();
+                                  try {
+                                    await ref
+                                        .read(socialActionsProvider)
+                                        .shareWith(
+                                          p.id,
+                                          track: track,
+                                          post: post,
+                                        );
+                                    showAppMessage('Enviado a ${p.name}');
+                                  } catch (e) {
+                                    showAppMessage(
+                                      'No se pudo enviar: ${friendlyError(e)}',
+                                    );
+                                  }
+                                },
+                              ),
+                          ],
+                        ),
+                ),
+              ],
+            ),
+          ),
+        );
+      },
+    ),
+  );
+}
+
+/// Explica un error en palabras simples (sin el texto técnico).
+String friendlyError(Object error) {
+  final s = '$error';
+  if (s.contains('SocketException') ||
+      s.contains('Failed host lookup') ||
+      s.contains('Connection') ||
+      s.contains('ClientException')) {
+    return 'Sin conexión a internet. Inténtalo de nuevo.';
+  }
+  if (s.contains('Payload too large') ||
+      s.contains('maximum allowed size') ||
+      s.contains('413')) {
+    return 'El archivo es muy pesado (máximo 10 MB).';
+  }
+  if (s.contains('42703') ||
+      s.contains('PGRST202') ||
+      s.contains('PGRST200') ||
+      s.contains('does not exist') ||
+      s.contains('schema cache')) {
+    return 'Falta actualizar la base de datos: corre el archivo SQL nuevo '
+        'en Supabase (ver README).';
+  }
+  if (s.contains('JWT') || s.contains('401')) {
+    return 'Tu sesión venció. Cierra sesión y vuelve a entrar.';
+  }
+  return 'Algo salió mal. Inténtalo de nuevo.';
+}
+
+/// Mensaje de error amable con botón para reintentar y el detalle técnico
+/// escondido (por si hay que reportarlo).
+class ErrorView extends StatelessWidget {
+  const ErrorView({super.key, required this.error, this.onRetry});
+  final Object error;
+  final VoidCallback? onRetry;
+
+  @override
+  Widget build(BuildContext context) {
+    final scheme = Theme.of(context).colorScheme;
+    return Center(
+      child: Padding(
+        padding: const EdgeInsets.all(24),
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Icon(Icons.cloud_off_rounded, size: 48, color: scheme.primary),
+            const SizedBox(height: 12),
+            Text(friendlyError(error), textAlign: TextAlign.center),
+            const SizedBox(height: 12),
+            Wrap(
+              spacing: 8,
+              alignment: WrapAlignment.center,
+              children: [
+                if (onRetry != null)
+                  FilledButton.tonal(
+                    onPressed: onRetry,
+                    child: const Text('Reintentar'),
+                  ),
+                TextButton(
+                  onPressed: () async {
+                    await Clipboard.setData(ClipboardData(text: '$error'));
+                    showAppMessage('Detalle copiado');
+                  },
+                  child: const Text('Copiar detalle'),
+                ),
+              ],
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+/// Estado vacío con un ícono y un texto amable.
+class EmptyState extends StatelessWidget {
+  const EmptyState({
+    super.key,
+    required this.icon,
+    required this.text,
+    this.action,
+  });
+  final IconData icon;
+  final String text;
+  final Widget? action;
+
+  @override
+  Widget build(BuildContext context) {
+    final scheme = Theme.of(context).colorScheme;
+    return Center(
+      child: Padding(
+        padding: const EdgeInsets.all(32),
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            CircleAvatar(
+              radius: 32,
+              backgroundColor: scheme.primaryContainer,
+              child: Icon(icon, size: 30, color: scheme.onPrimaryContainer),
+            ),
+            const SizedBox(height: 14),
+            Text(text, textAlign: TextAlign.center),
+            if (action != null) ...[const SizedBox(height: 12), action!],
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+/// Esqueleto de carga (filas grises que laten) en vez del circulito.
+class SkeletonList extends StatefulWidget {
+  const SkeletonList({super.key, this.count = 5, this.withImage = false});
+  final int count;
+  final bool withImage;
+
+  @override
+  State<SkeletonList> createState() => _SkeletonListState();
+}
+
+class _SkeletonListState extends State<SkeletonList>
+    with SingleTickerProviderStateMixin {
+  late final AnimationController _c = AnimationController(
+    vsync: this,
+    duration: const Duration(milliseconds: 900),
+  )..repeat(reverse: true);
+
+  @override
+  void dispose() {
+    _c.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final base = Theme.of(context).colorScheme.surfaceContainerHighest;
+    Widget bar(double w, double h) => Container(
+      width: w,
+      height: h,
+      decoration: BoxDecoration(
+        color: base,
+        borderRadius: BorderRadius.circular(8),
+      ),
+    );
+    return FadeTransition(
+      opacity: Tween(begin: 0.45, end: 1.0).animate(_c),
+      child: Column(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          for (var i = 0; i < widget.count; i++)
+            Padding(
+              padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Row(
+                    children: [
+                      CircleAvatar(radius: 20, backgroundColor: base),
+                      const SizedBox(width: 12),
+                      Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          bar(140, 12),
+                          const SizedBox(height: 6),
+                          bar(90, 10),
+                        ],
+                      ),
+                    ],
+                  ),
+                  if (widget.withImage) ...[
+                    const SizedBox(height: 10),
+                    AspectRatio(aspectRatio: 1, child: bar(double.infinity, 0)),
+                  ],
+                ],
+              ),
+            ),
+        ],
+      ),
+    );
+  }
+}
+
+/// Ícono con un globito con el número de mensajes sin leer.
+class UnreadBadge extends ConsumerWidget {
+  const UnreadBadge({super.key, required this.child});
+  final Widget child;
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final n = ref.watch(unreadTotalProvider).value ?? 0;
+    return Badge(
+      isLabelVisible: n > 0,
+      label: Text(n > 99 ? '99+' : '$n'),
+      child: child,
+    );
+  }
 }
 
 /// Publicación generada por la app con una canción sugerida.

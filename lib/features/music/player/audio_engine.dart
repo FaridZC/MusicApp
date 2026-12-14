@@ -79,6 +79,12 @@ class BackgroundAudio extends BaseAudioHandler with SeekHandler {
   @override
   Future<void> stop() => player.pause();
 
+  /// Detiene el audio y quita la notificación (cerrar el reproductor).
+  Future<void> close() async {
+    await player.stop();
+    await super.stop();
+  }
+
   @override
   Future<void> skipToNext() async => _skips.add(1);
 
@@ -252,6 +258,15 @@ class AudioEngine implements PlaybackEngine, RemoteControls {
     if (await _open(id, track, at: at) && autoplay && id == _loadId) {
       unawaited(_player.play());
     }
+  }
+
+  @override
+  Future<void> close() async {
+    _loadId++;
+    _current = null;
+    error.value = null;
+    await _bg.close();
+    _emit(EngineStatus.idle);
   }
 
   /// Detiene el audio sin olvidar la canción (al pasar a modo video).

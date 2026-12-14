@@ -2,10 +2,18 @@ import 'package:go_router/go_router.dart';
 import 'package:material_ui/material_ui.dart';
 
 class ShellDestination {
-  const ShellDestination(this.icon, this.selectedIcon, this.label);
+  const ShellDestination(
+    this.icon,
+    this.selectedIcon,
+    this.label, {
+    this.wrapIcon,
+  });
   final IconData icon;
   final IconData selectedIcon;
   final String label;
+
+  /// Para agregar algo al ícono (p. ej. el globito de no leídos).
+  final Widget Function(Widget icon)? wrapIcon;
 }
 
 /// Marco de cada sección (Música o Social): contenido + barra inferior
@@ -50,8 +58,10 @@ class AppShell extends StatelessWidget {
                 destinations: [
                   for (final d in destinations)
                     NavigationDestination(
-                      icon: Icon(d.icon),
-                      selectedIcon: Icon(d.selectedIcon),
+                      icon: d.wrapIcon?.call(Icon(d.icon)) ?? Icon(d.icon),
+                      selectedIcon:
+                          d.wrapIcon?.call(Icon(d.selectedIcon)) ??
+                          Icon(d.selectedIcon),
                       label: d.label,
                     ),
                 ],

@@ -6,6 +6,8 @@ import 'package:material_ui/material_ui.dart';
 import '../../../core/messenger.dart';
 
 import '../../../shared/app_sheet.dart';
+import '../../social/data/social_providers.dart';
+import '../../social/presentation/social_widgets.dart' show showShareSheet;
 import '../data/artwork.dart';
 import '../data/download_repository.dart';
 import '../data/library_repository.dart';
@@ -323,6 +325,17 @@ Future<void> showTrackMenu(
                             ? d.remove(track)
                             : d.download(track);
                       },
+              ),
+            if (ref.watch(socialRepositoryProvider) != null)
+              SheetAction(
+                index: i++,
+                icon: Icons.send_rounded,
+                label: 'Enviar a…',
+                subtitle: 'Mándala por mensaje',
+                onTap: () {
+                  close();
+                  showShareSheet(context, track: track);
+                },
               ),
             if (playlistId != null)
               SheetAction(

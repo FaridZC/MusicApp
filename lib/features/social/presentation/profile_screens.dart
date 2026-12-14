@@ -1,8 +1,14 @@
+import 'package:cached_network_image/cached_network_image.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 import 'package:material_ui/material_ui.dart';
 
+import '../../../core/messenger.dart';
 import '../../../shared/app_shell.dart';
+import '../../music/data/music_source.dart';
+import '../../music/player/player_controller.dart';
+import '../../music/presentation/music_widgets.dart';
 import '../data/social_models.dart';
 import '../data/social_providers.dart';
 import 'social_widgets.dart';
@@ -17,7 +23,14 @@ class ProfileScreen extends ConsumerWidget {
     return Scaffold(
       appBar: AppBar(
         title: const Text('Perfil'),
-        actions: const [TopActions(inMusic: false)],
+        actions: [
+          IconButton(
+            tooltip: 'Buscar personas',
+            icon: const Icon(Icons.person_search_outlined),
+            onPressed: () => context.push('/social/buscar'),
+          ),
+          const TopActions(inMusic: false),
+        ],
       ),
       body: SocialGuard(
         child: myId == null ? const SizedBox() : _ProfileBody(userId: myId),
@@ -58,33 +71,54 @@ class _ProfileBody extends ConsumerWidget {
     final following = isMe
         ? false
         : (ref.watch(isFollowingProvider(userId)).value ?? false);
+    final followsMe = isMe
+        ? false
+        : (ref.watch(followsMeProvider(userId)).value ?? false);
     final actions = ref.read(socialActionsProvider);
     final scheme = Theme.of(context).colorScheme;
 
     final profile = profileAsync.value;
     if (profile == null) {
       return profileAsync.hasError
-          ? Center(child: Text('${profileAsync.error}'))
-          : const Center(child: CircularProgressIndicator());
+          ? ErrorView(
+              error: profileAsync.error!,
+              onRetry: () => ref.invalidate(profileProvider(userId)),
+            )
+          : const SkeletonList(count: 3);
     }
 
-    Widget stat(int n, String label) => Expanded(
-      child: Column(
-        children: [
-          Text(
-            '$n',
-            style: const TextStyle(fontSize: 18, fontWeight: FontWeight.w800),
+    Widget stat(int n, String label, [VoidCallback? onTap]) => Expanded(
+      child: InkWell(
+        borderRadius: BorderRadius.circular(12),
+        onTap: onTap,
+        child: Padding(
+          padding: const EdgeInsets.symmetric(vertical: 6),
+          child: Column(
+            children: [
+              Text(
+                '$n',
+                style: const TextStyle(
+                  fontSize: 18,
+                  fontWeight: FontWeight.w800,
+                ),
+              ),
+              Text(label),
+            ],
           ),
-          Text(label),
-        ],
+        ),
       ),
     );
+
+    void openNetwork(int tab) =>
+        context.push('/social/u/$userId/red?tab=$tab', extra: profile);
 
     return RefreshIndicator(
       onRefresh: () async => ref
         ..invalidate(profileProvider(userId))
         ..invalidate(profileStatsProvider(userId))
-        ..invalidate(postsByProvider(userId)),
+        ..invalidate(postsByProvider(userId))
+        ..invalidate(topArtistsProvider(userId))
+        ..invalidate(musicMatchProvider(userId)),
       child: ListView(
         padding: const EdgeInsets.only(bottom: 180),
         children: [
@@ -95,8 +129,8 @@ class _ProfileBody extends ConsumerWidget {
                 UserAvatar(profile, radius: 40),
                 const SizedBox(width: 16),
                 stat(stats.posts, 'publicaciones'),
-                stat(stats.followers, 'seguidores'),
-                stat(stats.following, 'seguidos'),
+                stat(stats.followers, 'seguidores', () => openNetwork(0)),
+                stat(stats.following, 'seguidos', () => openNetwork(1)),
               ],
             ),
           ),
@@ -105,9 +139,62 @@ class _ProfileBody extends ConsumerWidget {
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                Text(
-                  profile.name,
-                  style: const TextStyle(fontWeight: FontWeight.w800),
+                Row(
+                  children: [
+                    Flexible(
+                      child: Text(
+                        profile.name,
+                        style: const TextStyle(fontWeight: FontWeight.w800),
+                      ),
+                    ),
+                    if (followsMe) ...[
+                      const SizedBox(width: 8),
+                      Container(
+                        padding: const EdgeInsets.symmetric(
+                          horizontal: 8,
+                          vertical: 2,
+                        ),
+                        decoration: BoxDecoration(
+                          color: scheme.secondaryContainer,
+                          borderRadius: BorderRadius.circular(8),
+                        ),
+                        child: Text(
+                          'Te sigue',
+                          style: TextStyle(
+                            fontSize: 12,
+                            color: scheme.onSecondaryContainer,
+                          ),
+                        ),
+                      ),
+                    ],
+                  ],
+                ),
+                // Tu @usuario, para que te puedan buscar.
+                InkWell(
+                  onTap: () async {
+                    await Clipboard.setData(
+                      ClipboardData(text: '@${profile.username}'),
+                    );
+                    showAppMessage('Usuario copiado: @${profile.username}');
+                  },
+                  child: Padding(
+                    padding: const EdgeInsets.symmetric(vertical: 2),
+                    child: Row(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        Text(
+                          '@${profile.username}',
+                          style: TextStyle(color: scheme.primary),
+                        ),
+                        const SizedBox(width: 4),
+                        Icon(
+                          Icons.copy_rounded,
+                          size: 14,
+                          color: scheme.primary,
+                        ),
+                      ],
+                    ),
+                  ),
                 ),
                 if (profile.bio != null && profile.bio!.isNotEmpty)
                   Text(profile.bio!),
@@ -136,18 +223,29 @@ class _ProfileBody extends ConsumerWidget {
                           )
                         : FilledButton(
                             onPressed: () => actions.setFollowing(userId, true),
-                            child: const Text('Seguir'),
+                            child: Text(
+                              followsMe ? 'Seguir también' : 'Seguir',
+                            ),
                           ),
                   ),
                   const SizedBox(width: 8),
                   Expanded(
                     child: OutlinedButton(
                       onPressed: () async {
-                        final id = await ref
-                            .read(socialRepositoryProvider)!
-                            .openConversationWith(userId);
-                        if (context.mounted) {
-                          context.push('/social/mensajes/$id', extra: profile);
+                        try {
+                          final id = await ref
+                              .read(socialRepositoryProvider)!
+                              .openConversationWith(userId);
+                          if (context.mounted) {
+                            context.push(
+                              '/social/mensajes/$id',
+                              extra: profile,
+                            );
+                          }
+                        } catch (e) {
+                          showAppMessage(
+                            'No se pudo abrir el chat: ${friendlyError(e)}',
+                          );
                         }
                       },
                       child: const Text('Mensaje'),
@@ -191,12 +289,13 @@ class _ProfileBody extends ConsumerWidget {
                     child: SongChip(profile.favoriteTrack!),
                   ),
           ),
+          _MusicProfile(userId: userId, isMe: isMe),
           const SizedBox(height: 16),
           const Divider(height: 1),
           if (posts.isEmpty)
-            const Padding(
-              padding: EdgeInsets.all(32),
-              child: Center(child: Text('Sin publicaciones todavía.')),
+            const EmptyState(
+              icon: Icons.photo_library_outlined,
+              text: 'Sin publicaciones todavía.',
             )
           else
             GridView.count(
@@ -208,21 +307,18 @@ class _ProfileBody extends ConsumerWidget {
               children: [
                 for (final p in posts)
                   InkWell(
-                    onTap: () => Navigator.of(context).push(
-                      MaterialPageRoute<void>(
-                        builder: (_) => Scaffold(
-                          appBar: AppBar(),
-                          body: ListView(children: [PostCard(post: p)]),
-                        ),
-                      ),
-                    ),
+                    onTap: () => context.push('/social/p/${p.id}'),
                     child: (p.mediaUrl ?? p.track?.artworkUrl) == null
                         ? ColoredBox(
                             color: scheme.surfaceContainer,
-                            child: const Icon(Icons.music_note),
+                            child: Icon(
+                              p.playlist != null
+                                  ? Icons.queue_music
+                                  : Icons.music_note,
+                            ),
                           )
-                        : Image.network(
-                            p.mediaUrl ?? p.track!.artworkUrl!,
+                        : CachedNetworkImage(
+                            imageUrl: p.mediaUrl ?? p.track!.artworkUrl!,
                             fit: BoxFit.cover,
                           ),
                   ),
@@ -230,6 +326,274 @@ class _ProfileBody extends ConsumerWidget {
             ),
         ],
       ),
+    );
+  }
+}
+
+/// Perfil musical: los 3 artistas que más escucha este mes y, en el perfil
+/// de otra persona, cuánto coinciden sus gustos con los tuyos.
+class _MusicProfile extends ConsumerWidget {
+  const _MusicProfile({required this.userId, required this.isMe});
+  final String userId;
+  final bool isMe;
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final top = ref.watch(topArtistsProvider(userId)).value ?? const [];
+    final match = isMe ? null : ref.watch(musicMatchProvider(userId)).value;
+    final scheme = Theme.of(context).colorScheme;
+    if (top.isEmpty && match == null) return const SizedBox.shrink();
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(16, 16, 16, 0),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          if (top.isNotEmpty) ...[
+            const Text(
+              'Lo que más escucha este mes',
+              style: TextStyle(fontWeight: FontWeight.w700),
+            ),
+            const SizedBox(height: 6),
+            Wrap(
+              spacing: 8,
+              runSpacing: 6,
+              children: [
+                for (final (i, a) in top.indexed)
+                  Chip(
+                    avatar: CircleAvatar(
+                      backgroundColor: scheme.primary,
+                      child: Text(
+                        '${i + 1}',
+                        style: TextStyle(color: scheme.onPrimary, fontSize: 12),
+                      ),
+                    ),
+                    label: Text(a.artist),
+                  ),
+              ],
+            ),
+          ],
+          if (match != null) ...[
+            const SizedBox(height: 12),
+            Card(
+              margin: EdgeInsets.zero,
+              color: scheme.primaryContainer,
+              child: Padding(
+                padding: const EdgeInsets.all(14),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Row(
+                      children: [
+                        SizedBox.square(
+                          dimension: 52,
+                          child: Stack(
+                            alignment: Alignment.center,
+                            children: [
+                              CircularProgressIndicator(
+                                value: match.percent / 100,
+                                strokeWidth: 5,
+                                backgroundColor: scheme.surface.withValues(
+                                  alpha: 0.4,
+                                ),
+                              ),
+                              Text(
+                                '${match.percent}%',
+                                style: const TextStyle(
+                                  fontWeight: FontWeight.w800,
+                                ),
+                              ),
+                            ],
+                          ),
+                        ),
+                        const SizedBox(width: 12),
+                        Expanded(
+                          child: Text(
+                            match.artists.isEmpty
+                                ? 'Compatibilidad musical. Aún no tienen '
+                                      'artistas en común.'
+                                : 'Compatibilidad musical. En común: '
+                                      '${match.artists.take(4).join(', ')}',
+                            style: TextStyle(color: scheme.onPrimaryContainer),
+                          ),
+                        ),
+                      ],
+                    ),
+                    if (match.tracks.isNotEmpty) ...[
+                      const SizedBox(height: 10),
+                      Text(
+                        'Canciones en común (${match.tracks.length})',
+                        style: TextStyle(
+                          fontWeight: FontWeight.w700,
+                          color: scheme.onPrimaryContainer,
+                        ),
+                      ),
+                      const SizedBox(height: 6),
+                      SizedBox(
+                        height: 64,
+                        child: ListView(
+                          scrollDirection: Axis.horizontal,
+                          children: [
+                            for (final (i, t) in match.tracks.indexed)
+                              Padding(
+                                padding: const EdgeInsets.only(right: 8),
+                                child: InkWell(
+                                  borderRadius: BorderRadius.circular(8),
+                                  onTap: () => ref
+                                      .read(playerProvider.notifier)
+                                      .playTracks(match.tracks, startIndex: i),
+                                  child: Artwork(
+                                    t.artworkUrl,
+                                    size: 64,
+                                    radius: 8,
+                                  ),
+                                ),
+                              ),
+                          ],
+                        ),
+                      ),
+                    ],
+                  ],
+                ),
+              ),
+            ),
+          ],
+        ],
+      ),
+    );
+  }
+}
+
+/// Seguidores y seguidos de alguien, en dos pestañas.
+class FollowListScreen extends ConsumerWidget {
+  const FollowListScreen({
+    super.key,
+    required this.userId,
+    this.initialTab = 0,
+    this.profile,
+  });
+  final String userId;
+  final int initialTab;
+  final Profile? profile;
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    Widget list(AsyncValue<List<Profile>> people, String empty) =>
+        switch (people) {
+          AsyncData(:final value) when value.isEmpty => EmptyState(
+            icon: Icons.people_outline,
+            text: empty,
+          ),
+          AsyncData(:final value) => ListView(
+            padding: const EdgeInsets.only(bottom: 180),
+            children: [for (final p in value) PersonTile(profile: p)],
+          ),
+          AsyncError(:final error) => ErrorView(error: error),
+          _ => const SkeletonList(count: 4),
+        };
+    return DefaultTabController(
+      length: 2,
+      initialIndex: initialTab.clamp(0, 1),
+      child: Scaffold(
+        appBar: AppBar(
+          titleTextStyle: Theme.of(context).textTheme.titleLarge,
+          title: Text(profile == null ? '' : '@${profile!.username}'),
+          bottom: const TabBar(
+            tabs: [
+              Tab(text: 'Seguidores'),
+              Tab(text: 'Seguidos'),
+            ],
+          ),
+        ),
+        body: SocialGuard(
+          child: TabBarView(
+            children: [
+              list(
+                ref.watch(followersProvider(userId)),
+                'Todavía nadie sigue esta cuenta.',
+              ),
+              list(
+                ref.watch(followingProvider(userId)),
+                'Todavía no sigue a nadie.',
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+/// Una sola publicación (desde la grilla del perfil o un mensaje).
+class PostScreen extends ConsumerWidget {
+  const PostScreen({super.key, required this.postId});
+  final String postId;
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final post = ref.watch(postProvider(postId));
+    return Scaffold(
+      appBar: AppBar(
+        titleTextStyle: Theme.of(context).textTheme.titleLarge,
+        title: const Text('Publicación'),
+      ),
+      body: SocialGuard(
+        child: switch (post) {
+          AsyncData(:final value) => ListView(
+            padding: const EdgeInsets.only(bottom: 180),
+            children: [PostCard(post: value)],
+          ),
+          AsyncError(:final error) => ErrorView(
+            error: error,
+            onRetry: () => ref.invalidate(postProvider(postId)),
+          ),
+          _ => const SkeletonList(count: 1, withImage: true),
+        },
+      ),
+    );
+  }
+}
+
+/// Canciones de una lista compartida en Social.
+class SharedPlaylistScreen extends ConsumerWidget {
+  const SharedPlaylistScreen({super.key, required this.id, this.name = ''});
+  final String id;
+  final String name;
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final tracks = ref.watch(sharedPlaylistTracksProvider(id));
+    final player = ref.read(playerProvider.notifier);
+    return Scaffold(
+      appBar: AppBar(
+        titleTextStyle: Theme.of(context).textTheme.titleLarge,
+        title: Text(name),
+        actions: [
+          if (tracks.value case final List<Track> list when list.isNotEmpty)
+            IconButton(
+              tooltip: 'Reproducir',
+              icon: const Icon(Icons.play_arrow_rounded),
+              onPressed: () => player.playTracks(list),
+            ),
+        ],
+      ),
+      body: switch (tracks) {
+        AsyncData(:final value) when value.isEmpty => const EmptyState(
+          icon: Icons.queue_music,
+          text: 'Esta lista está vacía o ya no es pública.',
+        ),
+        AsyncData(:final value) => ListView(
+          padding: const EdgeInsets.only(bottom: 180),
+          children: [
+            for (var i = 0; i < value.length; i++)
+              TrackTile(
+                track: value[i],
+                onTap: () => player.playTracks(value, startIndex: i),
+              ),
+          ],
+        ),
+        AsyncError(:final error) => ErrorView(error: error),
+        _ => const SkeletonList(count: 5),
+      },
     );
   }
 }
@@ -271,10 +635,7 @@ class _EditProfileScreenState extends ConsumerState<EditProfileScreen> {
           );
       if (mounted) context.pop();
     } catch (e) {
-      if (mounted) {
-        ScaffoldMessenger.of(context)
-            .showSnackBar(SnackBar(content: Text('No se pudo guardar: $e')));
-      }
+      showAppMessage('No se pudo guardar: ${friendlyError(e)}');
     } finally {
       if (mounted) setState(() => _saving = false);
     }

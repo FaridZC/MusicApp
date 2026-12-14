@@ -6,6 +6,7 @@ import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
 
+import '../../../core/messenger.dart';
 import '../../../shared/app_sheet.dart';
 import '../data/artwork.dart';
 import '../data/download_repository.dart';
@@ -41,10 +42,18 @@ class PlayerHost extends ConsumerStatefulWidget {
 }
 
 class _PlayerHostState extends ConsumerState<PlayerHost>
-    with SingleTickerProviderStateMixin {
+    with TickerProviderStateMixin {
   /// 0 = minirreproductor, 1 = pantalla completa.
   late final AnimationController _open = AnimationController(vsync: this);
   double _dragSpace = 600;
+
+  /// Cuánto se bajó el minirreproductor al deslizarlo para cerrarlo
+  /// (0 = en su lugar, 1 = fuera de la pantalla).
+  late final AnimationController _drop = AnimationController(
+    vsync: this,
+    duration: const Duration(milliseconds: 180),
+  );
+  static const _dropDistance = 110.0;
 
   @override
   void initState() {
@@ -55,7 +64,30 @@ class _PlayerHostState extends ConsumerState<PlayerHost>
   @override
   void dispose() {
     _open.dispose();
+    _drop.dispose();
     super.dispose();
+  }
+
+  // Deslizar el minirreproductor: hacia arriba lo abre, hacia abajo lo cierra.
+  void _miniDragUpdate(DragUpdateDetails d) {
+    final dy = d.primaryDelta!;
+    if (_drop.value > 0 || (_open.value == 0 && dy > 0)) {
+      _drop.value = (_drop.value + dy / _dropDistance).clamp(0.0, 1.0);
+      return;
+    }
+    _dragUpdate(d);
+  }
+
+  Future<void> _miniDragEnd(DragEndDetails d) async {
+    if (_drop.value == 0) return _dragEnd(d);
+    final v = d.primaryVelocity ?? 0;
+    if (_drop.value > 0.45 || v > 600) {
+      await _drop.animateTo(1, curve: Curves.easeIn);
+      await closePlayerWithUndo(ref);
+      _drop.value = 0;
+    } else {
+      await _drop.animateBack(0, curve: Curves.easeOutBack);
+    }
   }
 
   void _settle(bool expanded, {double velocity = 0}) {
@@ -163,26 +195,27 @@ class _PlayerHostState extends ConsumerState<PlayerHost>
               ),
               if (track != null)
                 AnimatedBuilder(
-                  animation: _open,
+                  animation: Listenable.merge([_open, _drop]),
                   builder: (context, child) {
                     final t = _open.value;
+                    final drop = _drop.value;
                     return Positioned(
                       left: miniLeft,
                       right: miniLeft,
-                      bottom: miniBottom,
+                      bottom: miniBottom - drop * _dropDistance,
                       height: _miniHeight,
                       child: IgnorePointer(
                         ignoring: t > 0.05,
                         child: Opacity(
-                          opacity: (1 - t * 2.5).clamp(0.0, 1.0),
+                          opacity: ((1 - t * 2.5) * (1 - drop)).clamp(0.0, 1.0),
                           child: child,
                         ),
                       ),
                     );
                   },
                   child: GestureDetector(
-                    onVerticalDragUpdate: _dragUpdate,
-                    onVerticalDragEnd: _dragEnd,
+                    onVerticalDragUpdate: _miniDragUpdate,
+                    onVerticalDragEnd: _miniDragEnd,
                     child: MiniPlayer(artSpace: mini.width),
                   ),
                 ),
@@ -218,25 +251,32 @@ class _PlayerHostState extends ConsumerState<PlayerHost>
                 ),
               if (track != null)
                 AnimatedBuilder(
-                  animation: _open,
+                  animation: Listenable.merge([_open, _drop]),
                   builder: (context, child) {
                     final t = Curves.easeInOut.transform(_open.value);
-                    final r = Rect.lerp(mini, full, _open.value)!;
+                    final r = Rect.lerp(
+                      mini.shift(Offset(0, _drop.value * _dropDistance)),
+                      full,
+                      _open.value,
+                    )!;
                     return Positioned.fromRect(
                       rect: r,
                       child: IgnorePointer(
-                        child: video
-                            ? ClipRRect(
-                                borderRadius: BorderRadius.circular(
-                                  lerpDouble(8, 16, t)!,
+                        child: Opacity(
+                          opacity: 1 - _drop.value,
+                          child: video
+                              ? ClipRRect(
+                                  borderRadius: BorderRadius.circular(
+                                    lerpDouble(8, 16, t)!,
+                                  ),
+                                  child: child,
+                                )
+                              : _AlbumArt(
+                                  track: track,
+                                  radius: lerpDouble(8, 16, t)!,
+                                  openness: _open.value,
                                 ),
-                                child: child,
-                              )
-                            : _AlbumArt(
-                                track: track,
-                                radius: lerpDouble(8, 16, t)!,
-                                openness: _open.value,
-                              ),
+                        ),
                       ),
                     );
                   },
@@ -306,6 +346,18 @@ class _AlbumArt extends ConsumerWidget {
   }
 }
 
+/// Cierra el reproductor (música, cola y notificación) y ofrece deshacer.
+Future<void> closePlayerWithUndo(WidgetRef ref) async {
+  final player = ref.read(playerProvider.notifier);
+  HapticFeedback.lightImpact();
+  await player.close();
+  showAppMessage(
+    'Reproducción cerrada',
+    actionLabel: 'Deshacer',
+    onAction: player.undoClose,
+  );
+}
+
 class MiniPlayer extends ConsumerWidget {
   const MiniPlayer({super.key, this.artSpace = _miniArt});
 
@@ -360,6 +412,7 @@ class MiniPlayer extends ConsumerWidget {
                   ),
                 ),
                 IconButton(
+                  visualDensity: VisualDensity.compact,
                   tooltip: fav ? 'Quitar de Favoritos' : 'Agregar a Favoritos',
                   icon: Icon(
                     fav ? Icons.favorite : Icons.favorite_border,
@@ -379,11 +432,18 @@ class MiniPlayer extends ConsumerWidget {
                   onPressed: player.togglePlay,
                 ),
                 IconButton(
+                  visualDensity: VisualDensity.compact,
                   tooltip: 'Siguiente',
                   icon: const Icon(Icons.skip_next_rounded),
                   onPressed: player.next,
                 ),
-                const SizedBox(width: 4),
+                IconButton(
+                  visualDensity: VisualDensity.compact,
+                  tooltip: 'Cerrar reproductor',
+                  icon: const Icon(Icons.close_rounded, size: 20),
+                  onPressed: () => closePlayerWithUndo(ref),
+                ),
+                const SizedBox(width: 2),
               ],
             ),
             Positioned(

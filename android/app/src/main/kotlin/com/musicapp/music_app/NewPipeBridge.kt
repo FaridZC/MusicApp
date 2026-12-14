@@ -64,6 +64,14 @@ object NewPipeBridge {
                     }
                     run(result) { musicSearch(query, filter) }
                 }
+                "suggestions" -> {
+                    val query = call.argument<String>("query")
+                    if (query == null) {
+                        result.error("args", "Falta la búsqueda", null)
+                        return@setMethodCallHandler
+                    }
+                    run(result) { suggestions(query) }
+                }
                 "radio" -> {
                     val id = call.argument<String>("id")
                     if (id == null) {
@@ -111,6 +119,12 @@ object NewPipeBridge {
                 else -> null
             }
         }
+    }
+
+    /** Sugerencias de búsqueda de YouTube mientras se escribe. */
+    private fun suggestions(query: String): List<String> {
+        init()
+        return ServiceList.YouTube.suggestionExtractor.suggestionList(query).take(8)
     }
 
     /** "Radio" de YouTube Music: canciones parecidas a la canción [id]. */

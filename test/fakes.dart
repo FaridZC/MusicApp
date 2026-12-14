@@ -67,6 +67,13 @@ class FakeEngine implements PlaybackEngine, RemoteControls {
   @override
   Future<void> seek(Duration position) async => seeks.add(position);
 
+  int closes = 0;
+  @override
+  Future<void> close() async {
+    closes++;
+    statusCtrl.add(EngineStatus.idle);
+  }
+
   @override
   Widget buildView(BuildContext context) =>
       const ColoredBox(color: Colors.black);

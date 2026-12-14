@@ -85,6 +85,9 @@ class YoutubeEngine implements PlaybackEngine {
   Future<void> stop() => _controller.stopVideo();
 
   @override
+  Future<void> close() => _controller.stopVideo();
+
+  @override
   Future<void> play() => _controller.playVideo();
 
   @override
@@ -138,6 +141,8 @@ class UnsupportedEngine implements PlaybackEngine {
   Future<void> pause() async {}
   @override
   Future<void> seek(Duration position) async {}
+  @override
+  Future<void> close() async {}
   static final _noProblem = ValueNotifier<String?>(null);
   @override
   bool get showsVideo => true;

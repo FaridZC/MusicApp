@@ -3,6 +3,7 @@ import 'dart:math';
 
 import 'package:flutter/foundation.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 
 import '../../../core/config.dart';
 import '../../../core/messenger.dart';
@@ -60,6 +61,57 @@ final searchResultsProvider = FutureProvider<List<Track>>((ref) {
   final query = ref.watch(searchQueryProvider);
   return ref.watch(musicSourceProvider).search(query);
 });
+
+/// Sugerencias de búsqueda (como en YouTube) para lo que se va escribiendo.
+/// Vacío si la fuente no las tiene (la API oficial en la web).
+final searchSuggestionsProvider = FutureProvider.autoDispose
+    .family<List<String>, String>((ref, query) async {
+      final source = ref.watch(musicSourceProvider);
+      if (query.trim().isEmpty || source is! YoutubeDirectSource) {
+        return const [];
+      }
+      try {
+        return await source.suggestions(query);
+      } catch (_) {
+        return const [];
+      }
+    });
+
+/// Búsquedas recientes (guardadas en el celular), la más nueva primero.
+final recentSearchesProvider = NotifierProvider<RecentSearches, List<String>>(
+  RecentSearches.new,
+);
+
+class RecentSearches extends Notifier<List<String>> {
+  static const _key = 'recent_searches';
+  static const _max = 12;
+
+  @override
+  List<String> build() {
+    _load();
+    return const [];
+  }
+
+  Future<void> _load() async {
+    final saved = (await SharedPreferences.getInstance()).getStringList(_key);
+    if (saved != null && state.isEmpty) state = saved;
+  }
+
+  Future<void> add(String query) async {
+    final q = query.trim();
+    if (q.isEmpty) return;
+    state = [
+      q,
+      ...state.where((s) => s.toLowerCase() != q.toLowerCase()),
+    ].take(_max).toList();
+    await (await SharedPreferences.getInstance()).setStringList(_key, state);
+  }
+
+  Future<void> remove(String query) async {
+    state = state.where((s) => s != query).toList();
+    await (await SharedPreferences.getInstance()).setStringList(_key, state);
+  }
+}
 
 /// Artistas (canales) que coinciden con la búsqueda. Vacío si la fuente no
 /// sabe buscar artistas (la API oficial en la web).
