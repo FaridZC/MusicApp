@@ -8,6 +8,8 @@
     <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
     <!-- Notas de voz en el chat. -->
     <uses-permission android:name="android.permission.RECORD_AUDIO" />
+    <!-- "Buscar actualizaciones": abrir el instalador con el APK nuevo. -->
+    <uses-permission android:name="android.permission.REQUEST_INSTALL_PACKAGES" />
     <application
         android:label="Music App"
         android:name="${applicationName}"
@@ -56,6 +58,16 @@
         <meta-data
             android:name="flutterEmbedding"
             android:value="2" />
+        <!-- "Buscar actualizaciones" (ota_update): entrega el APK al instalador. -->
+        <provider
+            android:name="sk.fourq.otaupdate.OtaUpdateFileProvider"
+            android:authorities="${applicationId}.ota_update_provider"
+            android:exported="false"
+            android:grantUriPermissions="true">
+            <meta-data
+                android:name="android.support.FILE_PROVIDER_PATHS"
+                android:resource="@xml/ota_filepaths" />
+        </provider>
     </application>
     <!-- Required to query activities that can process text, see:
          https://developer.android.com/training/package-visibility and

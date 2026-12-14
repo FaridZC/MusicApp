@@ -348,8 +348,15 @@ class AudioEngine implements PlaybackEngine, RemoteControls {
     if (active && !_status.isClosed) _status.add(s);
   }
 
+  /// just_audio repite el estado "completed" (p. ej. al cambiar `playing`):
+  /// solo avisamos la primera vez, si no la cola avanzaba dos canciones.
+  bool _completed = false;
+
   void _onState(PlayerState s) {
     if (_current == null) return;
+    final completed = s.processingState == ProcessingState.completed;
+    if (completed && _completed) return;
+    _completed = completed;
     _emit(switch (s.processingState) {
       ProcessingState.completed => EngineStatus.ended,
       ProcessingState.loading ||

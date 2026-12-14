@@ -26,6 +26,7 @@ en la web: Data API v3 + `youtube_player_iframe`). UI y textos en español.
 | `core/crash_report.dart` (60) | `showLastCrash()`: si la app se cerró de golpe (Android), muestra el error guardado con botón Copiar |
 | `core/messenger.dart` (25) | `appMessenger`, `showAppMessage()`: avisos (SnackBar, con acción opcional p. ej. Deshacer) desde cualquier parte |
 | `core/account_sync.dart` (90) | `accountSyncProvider`: al iniciar sesión crea el perfil si falta, trae/guarda tema y apariencia en la cuenta y borra archivos vencidos |
+| `core/updater.dart` (150) | `Updater` / `updaterProvider`: revisa GitHub Releases (`build-N`), `newestRelease`, `releaseNotes`, `checkDaily`, `install` (ota_update abre el instalador); `installedVersionProvider` |
 | `core/router.dart` (180) | `routerProvider` (GoRouter): todas las rutas, redirección a login, barra inferior |
 | `core/theme/app_themes.dart` (150) | `AppPalette`, lista de paletas de color, `paletteById()` |
 | `core/theme/theme_controller.dart` (30) | `themeControllerProvider`: paleta elegida (guardada) |
@@ -57,8 +58,8 @@ en la web: Data API v3 + `youtube_player_iframe`). UI y textos en español.
 | `features/music/player/playback_engine.dart` (58) | Contrato `PlaybackEngine` (`showsVideo`, `problem`, `close` = detener y quitar notificación), `EngineStatus`, `RemoteControls` (siguiente/anterior y corazón de la notificación) |
 | `features/music/player/audio_engine.dart` (380) | `BackgroundAudio` (audio_service: segundo plano y notificación: anterior · play · siguiente · corazón; vista pequeña con índices 0-2 por EMUI), `AudioEngine` (just_audio, solo audio; archivo local si está descargada) |
 | `features/music/player/youtube_engine.dart` (135) | `YoutubeEngine` (IFrame, web); `UnsupportedEngine` (Windows/Linux) |
-| `features/music/player/player_controller.dart` (370) | `PlaybackState`, `LoopMode`, `PlayerController` / `playerProvider`: cola, aleatorio, repetir, temporizador, `syncFavorite`, `close` / `undoClose` (cerrar el mini reproductor) |
-| `features/music/player/player_ui.dart` (1300) | `PlayerHost` (animación abrir/cerrar con resorte y arrastre, portada que viaja; deslizar el mini hacia abajo lo cierra), `_AlbumArt`, `closePlayerWithUndo`, `MiniPlayer` (con X), `FullPlayer` (se acomoda al alto de la pantalla), `showQueue`, `showSleepTimer` (`_SleepTimerSheet`, pastillas y anillo) |
+| `features/music/player/player_controller.dart` (370) | `PlaybackState`, `LoopMode`, `PlayerController` / `playerProvider`: cola, aleatorio, repetir, temporizador, `syncFavorite`, `close` (cerrar el mini reproductor, sin aviso) |
+| `features/music/player/player_ui.dart` (1300) | `PlayerHost` (animación abrir/cerrar con resorte y arrastre, portada que viaja; deslizar el mini hacia abajo lo cierra), `_AlbumArt`, `closePlayer`, `MiniPlayer` (con X), `FullPlayer` (se acomoda al alto de la pantalla), `showQueue`, `showSleepTimer` (`_SleepTimerSheet`, pastillas y anillo) |
 
 ### Música: pantallas
 | Archivo | Contenido |
@@ -84,7 +85,8 @@ en la web: Data API v3 + `youtube_player_iframe`). UI y textos en español.
 ### Ajustes
 | Archivo | Contenido |
 |---|---|
-| `features/settings/settings_screen.dart` (154) | `SettingsScreen`: apariencia y paletas (`_PaletteTile`) |
+| `features/settings/settings_screen.dart` (270) | `SettingsScreen`: botones Apariencia, Color, Cuenta y Buscar actualizaciones; cada uno abre una ventana centrada (`showAppSheet`); `_PaletteTile` |
+| `features/settings/update_sheet.dart` (230) | `checkForUpdates` (ventana con versión nueva, notas, descarga con progreso), `checkForUpdatesDaily` (aviso al abrir la app, 1 vez al día) |
 
 ## Rutas (`core/router.dart`)
 
@@ -98,7 +100,7 @@ Pantallas sueltas: `/login`, `/ajustes`, `/social/buscar`, `/social/perfil/edita
 
 - `supabase/migrations/`: SQL de tablas y permisos (`*_init.sql` música, `*_social.sql` social, `*_social2.sql` chat, historias vistas, perfil musical, descargas y tema en la cuenta).
 - `test/`: pruebas; `fakes.dart` y `fake_social.dart` son dobles de prueba.
-- `.github/workflows/android-apk.yml`: compila el APK en GitHub Actions.
+- `.github/workflows/android-apk.yml`: compila el APK en GitHub Actions. Firma fija con los secretos `ANDROID_KEYSTORE_BASE64` y `ANDROID_KEYSTORE_PASSWORD` (alias `musicapp`, crea `android/key.properties`); número de versión = `github.run_number` (el mismo de `build-N`, lo usa "Buscar actualizaciones").
 - `.github/dependabot.yml`: PR diario si hay versión nueva de `youtube_explode_dart` o de NewPipe Extractor.
 - `android/app/src/main/kotlin/.../NewPipeBridge.kt` + `SimpleDownloader.kt`: NewPipe Extractor (versión en `android/app/build.gradle.kts`): `streams`, `musicSearch`, `suggestions`, `radio`.
 - `android/app/src/main/kotlin/.../CrashLog.kt`: guarda el error de un cierre inesperado (canal `musicapp/crash`).

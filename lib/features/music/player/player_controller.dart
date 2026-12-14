@@ -123,7 +123,6 @@ class PlayerController extends Notifier<PlaybackState> {
   /// Reproduce una lista empezando por [startIndex].
   Future<void> playTracks(List<Track> tracks, {int startIndex = 0}) async {
     if (tracks.isEmpty) return;
-    _closed = null;
     _unshuffled = null;
     var queue = List<Track>.of(tracks);
     var index = startIndex;
@@ -299,33 +298,13 @@ class PlayerController extends Notifier<PlaybackState> {
 
   // ───────── Cerrar ─────────
 
-  /// Lo que sonaba antes de cerrar, para "Deshacer".
-  PlaybackState? _closed;
-
   /// Detiene la música, vacía la cola y quita la notificación. La barrita
   /// desaparece porque ya no hay canción actual.
   Future<void> close() async {
     if (state.current == null) return;
-    _closed = state;
     _sleepTimer?.cancel();
     state = PlaybackState(shuffle: state.shuffle, repeat: state.repeat);
     await _deps.engine.close();
-  }
-
-  /// Vuelve a poner lo que sonaba antes de [close], en el mismo punto.
-  Future<void> undoClose() async {
-    final saved = _closed;
-    if (saved == null || state.current != null) return;
-    _closed = null;
-    state = saved.copyWith(
-      isPlaying: false,
-      expanded: false,
-      sleepAt: () => null,
-      sleepTotal: () => null,
-      sleepAtEndOfTrack: false,
-    );
-    await _loadCurrent();
-    if (saved.position > Duration.zero) await seek(saved.position);
   }
 
   // ───────── Vista ─────────
@@ -353,8 +332,14 @@ class PlayerController extends Notifier<PlaybackState> {
       isPlaying: s == EngineStatus.playing,
       isBuffering: s == EngineStatus.buffering,
     );
-    if (s == EngineStatus.ended) _onEnded();
+    if (s == EngineStatus.ended && !_ending) {
+      _ending = true;
+      _onEnded().whenComplete(() => _ending = false);
+    }
   }
+
+  /// Evita avanzar dos veces si llega un "terminó" repetido.
+  bool _ending = false;
 
   Future<void> _onEnded() async {
     if (state.sleepAtEndOfTrack) {

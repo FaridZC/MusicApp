@@ -681,8 +681,11 @@ class SupabaseSocialRepository implements SocialRepository {
       .from('messages')
       .stream(primaryKey: ['id'])
       .eq('conversation_id', conversationId)
-      .order('created_at')
+      // En los streams de Supabase el orden por defecto es descendente:
+      // sin `ascending: true` el chat se dibujaba al revés.
+      .order('created_at', ascending: true)
       .asyncMap((rows) async {
+        rows = sortByCreatedAt(rows);
         final missingTracks = {
           for (final r in rows)
             if (r['track_id'] case final String id
@@ -1000,3 +1003,11 @@ String mimeFor(String ext) => switch (ext.toLowerCase()) {
     'application/vnd.openxmlformats-officedocument.presentationml.presentation',
   _ => 'application/octet-stream',
 };
+
+/// Ordena filas por `created_at` del más viejo al más nuevo (estable).
+List<Map<String, dynamic>> sortByCreatedAt(List<Map<String, dynamic>> rows) =>
+    [...rows]..sort(
+      (a, b) =>
+          DateTime.parse(a['created_at'] as String)
+              .compareTo(DateTime.parse(b['created_at'] as String)),
+    );

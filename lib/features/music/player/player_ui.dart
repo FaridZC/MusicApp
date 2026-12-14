@@ -6,7 +6,6 @@ import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
 
-import '../../../core/messenger.dart';
 import '../../../shared/app_sheet.dart';
 import '../data/artwork.dart';
 import '../data/download_repository.dart';
@@ -83,7 +82,7 @@ class _PlayerHostState extends ConsumerState<PlayerHost>
     final v = d.primaryVelocity ?? 0;
     if (_drop.value > 0.45 || v > 600) {
       await _drop.animateTo(1, curve: Curves.easeIn);
-      await closePlayerWithUndo(ref);
+      await closePlayer(ref);
       _drop.value = 0;
     } else {
       await _drop.animateBack(0, curve: Curves.easeOutBack);
@@ -346,16 +345,10 @@ class _AlbumArt extends ConsumerWidget {
   }
 }
 
-/// Cierra el reproductor (música, cola y notificación) y ofrece deshacer.
-Future<void> closePlayerWithUndo(WidgetRef ref) async {
-  final player = ref.read(playerProvider.notifier);
+/// Cierra el reproductor (música, cola y notificación), sin avisos.
+Future<void> closePlayer(WidgetRef ref) async {
   HapticFeedback.lightImpact();
-  await player.close();
-  showAppMessage(
-    'Reproducción cerrada',
-    actionLabel: 'Deshacer',
-    onAction: player.undoClose,
-  );
+  await ref.read(playerProvider.notifier).close();
 }
 
 class MiniPlayer extends ConsumerWidget {
@@ -441,7 +434,7 @@ class MiniPlayer extends ConsumerWidget {
                   visualDensity: VisualDensity.compact,
                   tooltip: 'Cerrar reproductor',
                   icon: const Icon(Icons.close_rounded, size: 20),
-                  onPressed: () => closePlayerWithUndo(ref),
+                  onPressed: () => closePlayer(ref),
                 ),
                 const SizedBox(width: 2),
               ],
