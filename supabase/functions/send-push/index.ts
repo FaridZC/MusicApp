@@ -186,3 +186,5 @@ function b64url(bytes: Uint8Array): string {
   for (const b of bytes) s += String.fromCharCode(b);
   return btoa(s).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, "");
 }
+
+// Fin del archivo (si copias a mano, esta línea marca que llegaste al final).
