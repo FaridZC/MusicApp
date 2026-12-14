@@ -24,12 +24,13 @@ en la web: Data API v3 + `youtube_player_iframe`). UI y textos en español.
 | `main.dart` (37) | `main()`: init Supabase; widget raíz `MusicApp` (aplica tema) |
 | `core/config.dart` (17) | `AppConfig`: claves por `--dart-define` (`hasSupabase`, `hasYoutube`, `defaultRegion`) |
 | `core/crash_report.dart` (60) | `showLastCrash()`: si la app se cerró de golpe (Android), muestra el error guardado con botón Copiar |
-| `core/messenger.dart` (12) | `appMessenger`, `showAppMessage()`: avisos (SnackBar) desde cualquier parte |
+| `core/messenger.dart` (25) | `appMessenger`, `showAppMessage()`: avisos (SnackBar, con acción opcional p. ej. Deshacer) desde cualquier parte |
+| `core/account_sync.dart` (90) | `accountSyncProvider`: al iniciar sesión crea el perfil si falta, trae/guarda tema y apariencia en la cuenta y borra archivos vencidos |
 | `core/router.dart` (180) | `routerProvider` (GoRouter): todas las rutas, redirección a login, barra inferior |
 | `core/theme/app_themes.dart` (150) | `AppPalette`, lista de paletas de color, `paletteById()` |
 | `core/theme/theme_controller.dart` (30) | `themeControllerProvider`: paleta elegida (guardada) |
 | `core/theme/appearance_controller.dart` (49) | `appearanceProvider`: Sistema/Claro/Oscuro + negro puro OLED |
-| `shared/app_shell.dart` (116) | `AppShell` (barra inferior), `TopActions`, `ComingSoon` |
+| `shared/app_shell.dart` (125) | `AppShell` (barra inferior), `ShellDestination` (`wrapIcon` para el globito de no leídos), `TopActions`, `ComingSoon` |
 | `shared/app_sheet.dart` (310) | `showAppSheet` (ventana flotante centrada, en el navegador raíz: encima de la barra inferior y del mini reproductor), `SheetHeader`, `SheetAction`, `StaggeredIn` (entrada escalonada) |
 
 ### Auth
@@ -43,40 +44,42 @@ en la web: Data API v3 + `youtube_player_iframe`). UI y textos en español.
 |---|---|
 | `features/music/data/music_source.dart` (98) | Modelo `Track`, `MusicSourceCapabilities`, contrato abstracto `MusicSource`, `Artist`, `ArtistCatalog` |
 | `features/music/data/youtube_music_source.dart` (172) | `YoutubeMusicSource` (API oficial, solo web y rankings), `cleanTitle`, `cleanArtist`, `parseIsoDuration`, `MusicSourceException` |
-| `features/music/data/youtube_direct_source.dart` (420) | `YoutubeDirectSource`: "modo personal" sin API ni cuota. En Android busca canciones y artistas en YouTube Music (NewPipe), `related` = radio de YouTube Music, `relatedArtists` (Deezer), `_songTrack`; en escritorio, videos con `youtube_explode_dart`. `audioLinks()` (NewPipe primero, luego reservas) |
-| `features/music/data/newpipe_streams.dart` (100) | `MediaLink`, `StreamSet`, `NewPipeStreams`: canal `musicapp/newpipe` hacia NewPipe Extractor (Android): `fetch` (enlaces), `musicSearch`, `radio` |
+| `features/music/data/youtube_direct_source.dart` (420) | `YoutubeDirectSource`: "modo personal" sin API ni cuota. En Android busca canciones y artistas en YouTube Music (NewPipe), `related` = radio de YouTube Music, `relatedArtists` (Deezer), `suggestions` (sugerencias al escribir), `_songTrack`; en escritorio, videos con `youtube_explode_dart`. `audioLinks()` (NewPipe primero, luego reservas) |
+| `features/music/data/newpipe_streams.dart` (110) | `MediaLink`, `StreamSet`, `NewPipeStreams`: canal `musicapp/newpipe` hacia NewPipe Extractor (Android): `fetch` (enlaces), `musicSearch`, `suggestions`, `radio` |
 | `features/music/data/artwork.dart` (205) | `sizedArtwork`, `youtubeSongArt`, `normalizeName`, `sameSong`, `CoverArtService` (portadas en alta de Deezer/Apple), `artworkOverridesProvider` (portadas mejores guardadas por canción), `trackArtworkProvider` |
-| `features/music/data/download_repository.dart` (300) | Descargas sin internet: `DownloadRepository` (archivos e índice), `downloadsProvider` / `DownloadController` (`download`, `downloadAll`, `remove`, `localAudio`), `formatBytes` |
-| `features/music/data/library_repository.dart` (373) | `Playlist`, `LibraryRepository` → `SupabaseLibraryRepository` (l. 58) y `LocalLibraryRepository` (l. 239, sin cuenta); favoritos, listas, historial |
-| `features/music/data/music_providers.dart` (300) | Providers: `backgroundAudioProvider`, `musicSourceProvider` (**aquí se cambia la fuente**: directa en móvil, API en web), `topTracksProvider`, `searchQuery/ResultsProvider`, `artistResultsProvider`, `relatedArtistsProvider`, `recommendationsProvider` ("Elegido para ti"), `artistTracksProvider`, `libraryRepositoryProvider`, `playbackEngineProvider` (solo audio en Android), `PlayerDeps` (+ portada mejor al sonar), favoritos/listas/recientes, `LibraryActions` |
+| `features/music/data/download_repository.dart` (330) | Descargas sin internet: `DownloadRepository` (archivos e índice), `downloadsProvider` / `DownloadController` (`download`, `downloadAll`, `remove`, `localAudio`; anota cada descarga en la cuenta), `missingDownloadsProvider` (descargadas en otro celular), `formatBytes` |
+| `features/music/data/library_repository.dart` (410) | `Playlist`, `LibraryRepository` → `SupabaseLibraryRepository` y `LocalLibraryRepository` (sin cuenta); favoritos, listas, historial, `savedDownloads` (tabla `user_downloads`) |
+| `features/music/data/music_providers.dart` (300) | Providers: `backgroundAudioProvider`, `musicSourceProvider` (**aquí se cambia la fuente**: directa en móvil, API en web), `topTracksProvider`, `searchQuery/ResultsProvider`, `searchSuggestionsProvider`, `recentSearchesProvider`, `artistResultsProvider`, `relatedArtistsProvider`, `recommendationsProvider` ("Elegido para ti"), `artistTracksProvider`, `libraryRepositoryProvider`, `playbackEngineProvider` (solo audio en Android), `PlayerDeps` (+ portada mejor al sonar), favoritos/listas/recientes, `LibraryActions` |
 
 ### Música: reproductor
 | Archivo | Contenido |
 |---|---|
-| `features/music/player/playback_engine.dart` (55) | Contrato `PlaybackEngine` (`showsVideo`, `problem`), `EngineStatus`, `RemoteControls` (siguiente/anterior y corazón de la notificación) |
+| `features/music/player/playback_engine.dart` (58) | Contrato `PlaybackEngine` (`showsVideo`, `problem`, `close` = detener y quitar notificación), `EngineStatus`, `RemoteControls` (siguiente/anterior y corazón de la notificación) |
 | `features/music/player/audio_engine.dart` (380) | `BackgroundAudio` (audio_service: segundo plano y notificación: anterior · play · siguiente · corazón; vista pequeña con índices 0-2 por EMUI), `AudioEngine` (just_audio, solo audio; archivo local si está descargada) |
 | `features/music/player/youtube_engine.dart` (135) | `YoutubeEngine` (IFrame, web); `UnsupportedEngine` (Windows/Linux) |
-| `features/music/player/player_controller.dart` (340) | `PlaybackState`, `LoopMode`, `PlayerController` / `playerProvider`: cola, aleatorio, repetir, temporizador, `syncFavorite` |
-| `features/music/player/player_ui.dart` (1240) | `PlayerHost` (animación abrir/cerrar con resorte y arrastre, portada que viaja), `_AlbumArt`, `MiniPlayer`, `FullPlayer` (se acomoda al alto de la pantalla), `showQueue`, `showSleepTimer` (`_SleepTimerSheet`, pastillas y anillo) |
+| `features/music/player/player_controller.dart` (370) | `PlaybackState`, `LoopMode`, `PlayerController` / `playerProvider`: cola, aleatorio, repetir, temporizador, `syncFavorite`, `close` / `undoClose` (cerrar el mini reproductor) |
+| `features/music/player/player_ui.dart` (1300) | `PlayerHost` (animación abrir/cerrar con resorte y arrastre, portada que viaja; deslizar el mini hacia abajo lo cierra), `_AlbumArt`, `closePlayerWithUndo`, `MiniPlayer` (con X), `FullPlayer` (se acomoda al alto de la pantalla), `showQueue`, `showSleepTimer` (`_SleepTimerSheet`, pastillas y anillo) |
 
 ### Música: pantallas
 | Archivo | Contenido |
 |---|---|
-| `features/music/presentation/music_screens.dart` (650) | `MusicHomeScreen` ("Elegido para ti"), `RankingsScreen`, `LibraryScreen` (+ Descargas), `PlaylistScreen` (también Favoritos y Descargas; descargar lista), `SearchScreen` (Canciones, Artistas, Artistas relacionados), `_ArtistRow`, `ArtistScreen`, `_TrackList` |
-| `features/music/presentation/music_widgets.dart` (420) | `formatDuration`, `Artwork`, `artworkProvider`, `PlaylistCover`, `SectionTitle`, `TrackTile` ("Canción · artista"), `showTrackMenu`, `showAddToPlaylist`, `askPlaylistName` |
+| `features/music/presentation/music_screens.dart` (650) | `MusicHomeScreen` ("Elegido para ti"), `RankingsScreen`, `LibraryScreen` (+ Descargas), `PlaylistScreen` (también Favoritos y Descargas; descargar lista; compartir en Social; bajar lo descargado en otro celular), `SearchScreen` (búsqueda en vivo, sugerencias tipo YouTube, búsquedas recientes; Canciones, Artistas, Artistas relacionados), `_ArtistRow`, `ArtistScreen`, `_TrackList` |
+| `features/music/presentation/music_widgets.dart` (420) | `formatDuration`, `Artwork`, `artworkProvider`, `PlaylistCover`, `SectionTitle`, `TrackTile` ("Canción · artista"), `showTrackMenu` (+ "Enviar a…"), `showAddToPlaylist`, `askPlaylistName` |
 
 ### Social
 | Archivo | Contenido |
 |---|---|
-| `features/social/data/social_models.dart` (134) | `Profile`, `ProfileStats`, `Story`, `Post`, `Comment`, `Conversation`, `Message`, `Suggestion` |
-| `features/social/data/social_repository.dart` (434) | Contrato `SocialRepository` + `SupabaseSocialRepository` (l. 57) |
-| `features/social/data/social_providers.dart` (181) | Providers de perfil, seguidores, feed, historias, comentarios, chats, `suggestionsProvider` + `pickSuggestionSeeds`, `SocialActions` (l. 112) |
-| `features/social/presentation/social_screens.dart` (250) | `SocialHomeScreen`, `_Feed`, `_StoriesRow`, `PeopleSearchScreen` |
-| `features/social/presentation/social_widgets.dart` (572) | `UserAvatar`, `SongChip`, `showSongSheet` (l. 112), `pickTrack`, `pickImage`, `timeAgo`, `SocialGuard` (l. 312), `PostCard` (l. 332), `showComments` (l. 426), `SuggestionCard` (l. 512) |
-| `features/social/presentation/create_screen.dart` (278) | `CreatePostScreen`: crear publicación o historia |
-| `features/social/presentation/story_viewer.dart` (243) | `StoryViewerScreen`, `parseHexColor` |
-| `features/social/presentation/messages_screens.dart` (226) | `MessagesScreen` (lista), `ChatScreen` (l. 83) |
-| `features/social/presentation/profile_screens.dart` (338) | `ProfileScreen`, `UserProfileScreen`, `_ProfileBody`, `EditProfileScreen` (l. 237) |
+| `features/social/data/social_models.dart` (330) | `Profile`, `ProfileStats`, `Story`, `Post`, `SharedPlaylist`, `StoryLayer` (texto/sticker movible, posición 0-1), `Comment`, `Conversation`, `MessageKind`, `Message`, `MusicMatch`, `Suggestion` |
+| `features/social/data/social_repository.dart` (1000) | Contrato `SocialRepository` + `SupabaseSocialRepository`: perfiles (embed `tracks!profiles_favorite_track_id_fkey`), seguidores, historias vistas, publicaciones, chat (bucket privado `chat`, enlaces temporales, reacciones, visto, no leídos), `cleanupOldFiles`; helpers `cleanPeopleQuery`, `sortPeopleResults`, `sortStoryGroups`, `mediaPathFromUrl`, `mimeFor` |
+| `features/social/data/chat_realtime.dart` (170) | `ChatRealtime` / `chatRealtimeProvider`: canal Realtime del chat (en línea, escribiendo, "Escuchar juntos"), `ListenState` |
+| `features/social/data/social_providers.dart` (370) | Providers de perfil, seguidores/seguidos, perfil musical, feed, publicación, historias, quién vio, comentarios, chats, reacciones, `unreadTotalProvider`, `suggestionsProvider` + `pickSuggestionSeeds`, `SocialActions` |
+| `features/social/presentation/social_screens.dart` (300) | `SocialHomeScreen`, `_Feed`, `_StoriesRow` (anillo gris si ya viste), `PeopleSearchScreen` (en vivo) |
+| `features/social/presentation/social_widgets.dart` (1200) | `UserAvatar`, `SongChip`, `showSongSheet`, `pickTrack`, `pickImage` (comprime a 1280 px), `timeAgo`, `SocialGuard`, `PostCard` (doble toque ❤️, capas, menú), `SharedPlaylistCard`, `showComments` (borrar/responder), `showPeopleSheet`, `PersonTile`, `showShareSheet` ("Enviar a…"), `friendlyError`, `ErrorView`, `EmptyState`, `SkeletonList`, `UnreadBadge`, `SuggestionCard` |
+| `features/social/presentation/story_layers.dart` (510) | `LayersView` (dibuja y deja mover/agrandar/girar/borrar textos y sticker de música), `LayerContent`, `editTextLayer` (color, fondo, letra) |
+| `features/social/presentation/create_screen.dart` (340) | `CreatePostScreen`: crear publicación o historia con el editor de capas |
+| `features/social/presentation/story_viewer.dart` (510) | `StoryViewerScreen` (capas, música de fondo, deslizar para cerrar, borrar, quién la vio), `parseHexColor` |
+| `features/social/presentation/messages_screens.dart` (1650) | `MessagesScreen` (no leídos), `ChatScreen` estilo Instagram: burbujas, responder deslizando, reacciones, fotos/archivos/notas de voz (máx. 10 MB), canciones, publicaciones, visto, escribiendo, Escuchar juntos |
+| `features/social/presentation/profile_screens.dart` (700) | `ProfileScreen`, `UserProfileScreen`, `_ProfileBody` (@usuario, "Te sigue"), `_MusicProfile` (top artistas, compatibilidad), `FollowListScreen`, `PostScreen`, `SharedPlaylistScreen`, `EditProfileScreen` |
 
 ### Ajustes
 | Archivo | Contenido |
@@ -89,15 +92,15 @@ Barra inferior (`StatefulShellBranch`): `/musica`, `/musica/rankings`,
 `/musica/biblioteca` (+ `lista/:id`), `/musica/buscar` (+ `artista/:id`), `/social`, `/social/crear`,
 `/social/mensajes`, `/social/perfil`.
 Pantallas sueltas: `/login`, `/ajustes`, `/social/buscar`, `/social/perfil/editar`,
-`/social/u/:id`, `/social/mensajes/:id`, `/historias/:index`.
+`/social/u/:id` (+ `red?tab=`), `/social/p/:id`, `/social/lista/:id`, `/social/mensajes/:id`, `/historias/:index`.
 
 ## Otros archivos
 
-- `supabase/migrations/`: SQL de tablas y permisos (`*_init.sql` música, `*_social.sql` social).
+- `supabase/migrations/`: SQL de tablas y permisos (`*_init.sql` música, `*_social.sql` social, `*_social2.sql` chat, historias vistas, perfil musical, descargas y tema en la cuenta).
 - `test/`: pruebas; `fakes.dart` y `fake_social.dart` son dobles de prueba.
 - `.github/workflows/android-apk.yml`: compila el APK en GitHub Actions.
 - `.github/dependabot.yml`: PR diario si hay versión nueva de `youtube_explode_dart` o de NewPipe Extractor.
-- `android/app/src/main/kotlin/.../NewPipeBridge.kt` + `SimpleDownloader.kt`: NewPipe Extractor (versión en `android/app/build.gradle.kts`): `streams`, `musicSearch`, `radio`.
+- `android/app/src/main/kotlin/.../NewPipeBridge.kt` + `SimpleDownloader.kt`: NewPipe Extractor (versión en `android/app/build.gradle.kts`): `streams`, `musicSearch`, `suggestions`, `radio`.
 - `android/app/src/main/kotlin/.../CrashLog.kt`: guarda el error de un cierre inesperado (canal `musicapp/crash`).
 - `android/app/src/main/res/raw/keep.xml`: evita que al compilar se borren los íconos de la notificación (sin él, en Android 9 los botones no se ven). Íconos en PNG en `res/drawable-*dpi/ic_stat_music.png` e `ic_notif_favorite*.png` (no usar vectores: en EMUI de Huawei los íconos vectoriales en la notificación pueden cerrar la app).
 - `env.json` (no se sube): claves; ver README.

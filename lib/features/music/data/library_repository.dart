@@ -271,8 +271,7 @@ class SupabaseLibraryRepository implements LibraryRepository {
         .eq('user_id', _uid)
         .order('created_at', ascending: false);
     return [
-      for (final r in rows)
-        Track.fromJson(r['tracks'] as Map<String, dynamic>),
+      for (final r in rows) Track.fromJson(r['tracks'] as Map<String, dynamic>),
     ];
   }
 

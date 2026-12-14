@@ -6,7 +6,10 @@ import 'package:go_router/go_router.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../../../core/config.dart';
+import '../../../core/messenger.dart';
 import '../../../shared/app_shell.dart';
+import '../../social/data/social_providers.dart';
+import '../../social/presentation/social_widgets.dart' show friendlyError;
 import '../data/artwork.dart';
 import '../data/download_repository.dart';
 import '../data/library_repository.dart';
@@ -337,11 +340,29 @@ class PlaylistScreen extends ConsumerWidget {
                 } else if (v == 'delete') {
                   await actions.deletePlaylist(id);
                   if (context.mounted) context.go('/musica/biblioteca');
+                } else if (v == 'share') {
+                  try {
+                    await ref.read(socialActionsProvider).sharePlaylist(id);
+                    showAppMessage('Lista publicada en Social');
+                  } catch (e) {
+                    showAppMessage('No se pudo publicar: ${friendlyError(e)}');
+                  }
                 }
               },
-              itemBuilder: (_) => const [
-                PopupMenuItem(value: 'rename', child: Text('Cambiar nombre')),
-                PopupMenuItem(value: 'delete', child: Text('Eliminar lista')),
+              itemBuilder: (_) => [
+                const PopupMenuItem(
+                  value: 'rename',
+                  child: Text('Cambiar nombre'),
+                ),
+                if (ref.read(socialRepositoryProvider) != null)
+                  const PopupMenuItem(
+                    value: 'share',
+                    child: Text('Compartir en Social'),
+                  ),
+                const PopupMenuItem(
+                  value: 'delete',
+                  child: Text('Eliminar lista'),
+                ),
               ],
             ),
         ],

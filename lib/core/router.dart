@@ -100,8 +100,7 @@ final routerProvider = Provider<GoRouter>((ref) {
                 builder: (_, state) => FollowListScreen(
                   userId: state.pathParameters['id']!,
                   initialTab:
-                      int.tryParse(state.uri.queryParameters['tab'] ?? '') ??
-                      0,
+                      int.tryParse(state.uri.queryParameters['tab'] ?? '') ?? 0,
                   profile: state.extra as Profile?,
                 ),
               ),

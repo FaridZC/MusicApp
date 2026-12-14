@@ -864,9 +864,7 @@ class SupabaseSocialRepository implements SocialRepository {
         .uploadBinary(
           path,
           bytes,
-          fileOptions: FileOptions(
-            contentType: contentType ?? mimeFor(clean),
-          ),
+          fileOptions: FileOptions(contentType: contentType ?? mimeFor(clean)),
         );
     return path;
   }
@@ -910,17 +908,15 @@ class SupabaseSocialRepository implements SocialRepository {
         .eq('author_id', myId)
         .lt('expires_at', now.toUtc().toIso8601String());
     final storyFiles = [
-      for (final r in expired)
-        ?mediaPathFromUrl(r['media_url'] as String?),
+      for (final r in expired) ?mediaPathFromUrl(r['media_url'] as String?),
     ];
     if (storyFiles.isNotEmpty) {
       await _db.storage.from('media').remove(storyFiles);
     }
     if (expired.isNotEmpty) {
-      await _db
-          .from('stories')
-          .delete()
-          .inFilter('id', [for (final r in expired) r['id'] as String]);
+      await _db.from('stories').delete().inFilter('id', [
+        for (final r in expired) r['id'] as String,
+      ]);
     }
     // Archivos del chat de más de 30 días.
     final convs = await _db
@@ -942,11 +938,10 @@ class SupabaseSocialRepository implements SocialRepository {
 }
 
 /// Quita la @ y los caracteres que rompen el filtro de búsqueda.
-String cleanPeopleQuery(String query) =>
-    query.trim().replaceFirst(RegExp(r'^@+'), '').replaceAll(
-      RegExp(r'[%,()*\\]'),
-      '',
-    );
+String cleanPeopleQuery(String query) => query
+    .trim()
+    .replaceFirst(RegExp(r'^@+'), '')
+    .replaceAll(RegExp(r'[%,()*\\]'), '');
 
 /// Primero quien coincide exacto con el usuario, luego quien empieza igual.
 List<Profile> sortPeopleResults(List<Profile> people, String query) {

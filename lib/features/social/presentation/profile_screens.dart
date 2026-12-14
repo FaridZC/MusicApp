@@ -187,7 +187,11 @@ class _ProfileBody extends ConsumerWidget {
                           style: TextStyle(color: scheme.primary),
                         ),
                         const SizedBox(width: 4),
-                        Icon(Icons.copy_rounded, size: 14, color: scheme.primary),
+                        Icon(
+                          Icons.copy_rounded,
+                          size: 14,
+                          color: scheme.primary,
+                        ),
                       ],
                     ),
                   ),
@@ -360,10 +364,7 @@ class _MusicProfile extends ConsumerWidget {
                       backgroundColor: scheme.primary,
                       child: Text(
                         '${i + 1}',
-                        style: TextStyle(
-                          color: scheme.onPrimary,
-                          fontSize: 12,
-                        ),
+                        style: TextStyle(color: scheme.onPrimary, fontSize: 12),
                       ),
                     ),
                     label: Text(a.artist),
@@ -412,9 +413,7 @@ class _MusicProfile extends ConsumerWidget {
                                       'artistas en común.'
                                 : 'Compatibilidad musical. En común: '
                                       '${match.artists.take(4).join(', ')}',
-                            style: TextStyle(
-                              color: scheme.onPrimaryContainer,
-                            ),
+                            style: TextStyle(color: scheme.onPrimaryContainer),
                           ),
                         ),
                       ],
@@ -441,10 +440,7 @@ class _MusicProfile extends ConsumerWidget {
                                   borderRadius: BorderRadius.circular(8),
                                   onTap: () => ref
                                       .read(playerProvider.notifier)
-                                      .playTracks(
-                                        match.tracks,
-                                        startIndex: i,
-                                      ),
+                                      .playTracks(match.tracks, startIndex: i),
                                   child: Artwork(
                                     t.artworkUrl,
                                     size: 64,

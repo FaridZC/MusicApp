@@ -105,12 +105,7 @@ class FakeSocialRepository implements SocialRepository {
   Future<void> deleteStory(String storyId) async =>
       stories.removeWhere((s) => s.id == storyId);
 
-  Post _withLike(Post p) => Post(
-    id: p.id,
-    author: p.author,
-    createdAt: p.createdAt,
-    track: p.track,
-    caption: p.caption,
+  Post _withLike(Post p) => p.copyWith(
     likeCount: liked.contains(p.id) ? 1 : 0,
     likedByMe: liked.contains(p.id),
   );

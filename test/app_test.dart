@@ -96,6 +96,65 @@ void main() {
     expect(container.read(playerProvider).current, track('b'));
   });
 
+  testWidgets('el mini reproductor se cierra con la X y se puede deshacer', (
+    tester,
+  ) async {
+    await tester.pumpWidget(app());
+    await tester.pumpAndSettle();
+    final container = ProviderScope.containerOf(
+      tester.element(find.byType(MusicApp)),
+    );
+    await container.read(playerProvider.notifier).playTracks([track('a')]);
+    await tester.pumpAndSettle();
+
+    await tester.tap(find.byTooltip('Cerrar reproductor'));
+    await tester.pumpAndSettle();
+    expect(container.read(playerProvider).current, isNull);
+    expect(find.byType(MiniPlayer), findsNothing);
+
+    await tester.tap(find.text('Deshacer'));
+    await tester.pumpAndSettle();
+    expect(container.read(playerProvider).current, track('a'));
+  });
+
+  testWidgets('deslizar el mini reproductor hacia abajo lo cierra', (
+    tester,
+  ) async {
+    await tester.pumpWidget(app());
+    await tester.pumpAndSettle();
+    final container = ProviderScope.containerOf(
+      tester.element(find.byType(MusicApp)),
+    );
+    await container.read(playerProvider.notifier).playTracks([track('a')]);
+    await tester.pumpAndSettle();
+
+    await tester.drag(find.byType(MiniPlayer), const Offset(0, 120));
+    await tester.pumpAndSettle();
+    expect(container.read(playerProvider).current, isNull);
+  });
+
+  testWidgets('la búsqueda se actualiza sola y guarda las recientes', (
+    tester,
+  ) async {
+    await tester.pumpWidget(app());
+    await tester.pumpAndSettle();
+    final container = ProviderScope.containerOf(
+      tester.element(find.byType(MusicApp)),
+    );
+    await tester.tap(find.text('Buscar'));
+    await tester.pumpAndSettle();
+
+    await tester.enterText(find.byType(TextField), 'canc');
+    await tester.pump(const Duration(milliseconds: 600));
+    await tester.pumpAndSettle();
+    expect(container.read(searchQueryProvider), 'canc');
+    expect(find.text('Canción a'), findsWidgets);
+
+    await tester.testTextInput.receiveAction(TextInputAction.search);
+    await tester.pumpAndSettle();
+    expect(container.read(recentSearchesProvider), ['canc']);
+  });
+
   testWidgets('el menú de una canción sale centrado y encima de la barra', (
     tester,
   ) async {

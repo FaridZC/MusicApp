@@ -37,6 +37,12 @@ cumpla `MusicSource` y se cambia en `music_providers.dart`.
 3. En Supabase, abre *SQL Editor* y ejecuta, en este orden, el contenido de:
    - `supabase/migrations/20261206000000_init.sql`
    - `supabase/migrations/20261207000000_social.sql`
+   - `supabase/migrations/20261214000000_social2.sql` (chat con fotos,
+     archivos y notas de voz, historias vistas, editor, perfil musical…)
+
+   Si ya tenías la app funcionando, solo ejecuta el archivo nuevo
+   (`20261214000000_social2.sql`) una vez. Sin él, Social muestra
+   "Falta actualizar la base de datos".
 4. Crea un archivo `env.json` en la raíz (no se sube a GitHub):
 
    ```json

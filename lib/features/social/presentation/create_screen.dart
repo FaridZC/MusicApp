@@ -91,7 +91,8 @@ class _CreatePostScreenState extends ConsumerState<CreatePostScreen> {
     if (l.isSong) {
       // Cambia el estilo del sticker: tarjeta → mini → solo portada.
       setState(
-        () => _layers = [..._layers]..[i] = l.copyWith(style: (l.style + 1) % 3),
+        () =>
+            _layers = [..._layers]..[i] = l.copyWith(style: (l.style + 1) % 3),
       );
     } else {
       _addText(i);
@@ -244,7 +245,11 @@ class _CreatePostScreenState extends ConsumerState<CreatePostScreen> {
                                   'Quitar foto',
                                   () => setState(() => _image = null),
                                 ),
-                              tool(Icons.text_fields, 'Agregar texto', _addText),
+                              tool(
+                                Icons.text_fields,
+                                'Agregar texto',
+                                _addText,
+                              ),
                               tool(
                                 Icons.music_note,
                                 _track == null

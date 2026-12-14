@@ -7,6 +7,7 @@ import 'package:music_app/features/music/data/music_providers.dart';
 import 'package:music_app/features/music/player/player_controller.dart';
 import 'package:music_app/features/social/data/social_models.dart';
 import 'package:music_app/features/social/data/social_providers.dart';
+import 'package:music_app/features/social/data/social_repository.dart';
 import 'package:music_app/main.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
@@ -51,6 +52,65 @@ void main() {
     await tester.pumpAndSettle();
     return container;
   }
+
+  test('buscar personas: sin @ y primero la coincidencia exacta', () {
+    expect(cleanPeopleQuery('  @maby200 '), 'maby200');
+    expect(cleanPeopleQuery('a%b,(c)'), 'abc');
+    final sorted = sortPeopleResults(const [
+      Profile(id: '1', username: 'xmaby2000'),
+      Profile(id: '2', username: 'maby2001'),
+      Profile(id: '3', username: 'maby200'),
+    ], 'maby200');
+    expect([for (final p in sorted) p.id], ['3', '2', '1']);
+  });
+
+  test('las historias sin ver van antes que las vistas', () {
+    Story s(String author, {bool seen = false}) => Story(
+      id: author,
+      author: Profile(id: author, username: author),
+      createdAt: DateTime(2026),
+      seen: seen,
+    );
+    final groups = sortStoryGroups([
+      [s('vista', seen: true)],
+      [s('nueva')],
+      [s('me')],
+    ], 'me');
+    expect(
+      [for (final g in groups) g.first.author.id],
+      ['me', 'nueva', 'vista'],
+    );
+  });
+
+  test('ruta de una foto a partir de su enlace público', () {
+    expect(
+      mediaPathFromUrl(
+        'https://x.supabase.co/storage/v1/object/public/media/u1/story_1.jpg',
+      ),
+      'u1/story_1.jpg',
+    );
+    expect(mediaPathFromUrl(null), isNull);
+  });
+
+  test('las capas de una historia se guardan y se leen igual', () {
+    const layer = StoryLayer(
+      type: 'text',
+      text: 'Hola',
+      x: 0.3,
+      y: 0.7,
+      scale: 1.5,
+      rotation: 0.2,
+      color: '#FFD54F',
+      style: 1,
+      font: 2,
+    );
+    final back = StoryLayer.listFrom([layer.toJson()]).single;
+    expect(back.text, 'Hola');
+    expect(back.x, 0.3);
+    expect(back.scale, 1.5);
+    expect(back.style, 1);
+    expect(back.font, 2);
+  });
 
   test('las sugerencias usan los artistas que más escuchas', () {
     final seeds = pickSuggestionSeeds([
@@ -97,8 +157,7 @@ void main() {
       300,
       scrollable: find.byType(Scrollable).first,
     );
-    await reveal('Agregar canción');
-    await tester.tap(find.text('Agregar canción'));
+    await tester.tap(find.byTooltip('Agregar canción'));
     await tester.pumpAndSettle();
     await tester.enterText(find.byType(TextField).last, 'milo');
     await tester.testTextInput.receiveAction(TextInputAction.search);
@@ -136,9 +195,48 @@ void main() {
     await tester.tap(find.text('Mensaje'));
     await tester.pumpAndSettle();
     await tester.enterText(find.byType(TextField), 'hola!');
+    await tester.pumpAndSettle();
     await tester.tap(find.byTooltip('Enviar'));
     await tester.pumpAndSettle();
     expect(find.text('hola!'), findsOneWidget);
+    expect(find.text('Enviado'), findsOneWidget);
+    expect(social.readConversations, isNotEmpty);
+
+    // Doble toque: ❤️
+    await tester.tap(find.text('hola!'));
+    await tester.pump(const Duration(milliseconds: 60));
+    await tester.tap(find.text('hola!'));
+    await tester.pumpAndSettle();
+    expect(social.reactionsList.single.emoji, '❤️');
+  });
+
+  testWidgets('ver seguidores desde el perfil y la marca "Te sigue"', (
+    tester,
+  ) async {
+    social.follows.add('sis');
+    await start(tester, at: '/social/u/sis');
+    await tester.tap(find.text('seguidores'));
+    await tester.pumpAndSettle();
+    expect(find.text('Seguidores'), findsOneWidget);
+    expect(find.text('@farid'), findsOneWidget);
+  });
+
+  testWidgets('doble toque en una publicación da me gusta', (tester) async {
+    social.posts.add(
+      Post(
+        id: 'p1',
+        author: me,
+        createdAt: DateTime.now(),
+        overlays: const [StoryLayer(type: 'text', text: 'Hola')],
+      ),
+    );
+    await start(tester);
+    final image = find.text('Hola');
+    await tester.tap(image);
+    await tester.pump(const Duration(milliseconds: 60));
+    await tester.tap(image);
+    await tester.pumpAndSettle();
+    expect(social.liked, contains('p1'));
   });
 
   testWidgets('el feed muestra sugerencias según lo que escuchas', (

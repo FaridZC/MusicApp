@@ -82,7 +82,9 @@ class LayerContent extends StatelessWidget {
       constraints: const BoxConstraints(maxWidth: _designWidth - 32),
       child: DecoratedBox(
         decoration: BoxDecoration(
-          color: layer.style == 1 ? color : Colors.black.withValues(alpha: 0.45),
+          color: layer.style == 1
+              ? color
+              : Colors.black.withValues(alpha: 0.45),
           borderRadius: BorderRadius.circular(10),
         ),
         child: Padding(
@@ -107,9 +109,7 @@ class _SongSticker extends StatelessWidget {
           decoration: BoxDecoration(
             color: Colors.white,
             borderRadius: BorderRadius.circular(30),
-            boxShadow: const [
-              BoxShadow(blurRadius: 10, color: Colors.black26),
-            ],
+            boxShadow: const [BoxShadow(blurRadius: 10, color: Colors.black26)],
           ),
           child: Padding(
             padding: const EdgeInsets.fromLTRB(10, 8, 16, 8),
@@ -163,9 +163,7 @@ class _SongSticker extends StatelessWidget {
           decoration: BoxDecoration(
             color: Colors.white.withValues(alpha: 0.95),
             borderRadius: BorderRadius.circular(14),
-            boxShadow: const [
-              BoxShadow(blurRadius: 12, color: Colors.black26),
-            ],
+            boxShadow: const [BoxShadow(blurRadius: 12, color: Colors.black26)],
           ),
           child: Padding(
             padding: const EdgeInsets.all(8),
@@ -358,9 +356,8 @@ Future<StoryLayer?> editTextLayer(BuildContext context, StoryLayer? initial) {
     PageRouteBuilder(
       opaque: false,
       barrierColor: Colors.black87,
-      pageBuilder: (_, _, _) => _TextEditor(
-        initial: initial ?? const StoryLayer(type: 'text'),
-      ),
+      pageBuilder: (_, _, _) =>
+          _TextEditor(initial: initial ?? const StoryLayer(type: 'text')),
       transitionsBuilder: (_, anim, _, child) =>
           FadeTransition(opacity: anim, child: child),
     ),
@@ -387,7 +384,8 @@ class _TextEditorState extends ConsumerState<_TextEditor> {
 
   void _done() {
     final text = _controller.text.trim();
-    Navigator.of(context).pop(text.isEmpty ? null : _layer.copyWith(text: text));
+    Navigator.of(context)
+        .pop(text.isEmpty ? null : _layer.copyWith(text: text));
   }
 
   @override
@@ -411,9 +409,8 @@ class _TextEditorState extends ConsumerState<_TextEditor> {
                     _ => Icons.text_fields,
                   }),
                   onPressed: () => setState(
-                    () => _layer = _layer.copyWith(
-                      style: (_layer.style + 1) % 3,
-                    ),
+                    () =>
+                        _layer = _layer.copyWith(style: (_layer.style + 1) % 3),
                   ),
                 ),
                 TextButton(

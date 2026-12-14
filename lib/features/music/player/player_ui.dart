@@ -207,10 +207,7 @@ class _PlayerHostState extends ConsumerState<PlayerHost>
                       child: IgnorePointer(
                         ignoring: t > 0.05,
                         child: Opacity(
-                          opacity: ((1 - t * 2.5) * (1 - drop)).clamp(
-                            0.0,
-                            1.0,
-                          ),
+                          opacity: ((1 - t * 2.5) * (1 - drop)).clamp(0.0, 1.0),
                           child: child,
                         ),
                       ),
@@ -268,17 +265,17 @@ class _PlayerHostState extends ConsumerState<PlayerHost>
                         child: Opacity(
                           opacity: 1 - _drop.value,
                           child: video
-                            ? ClipRRect(
-                                borderRadius: BorderRadius.circular(
-                                  lerpDouble(8, 16, t)!,
+                              ? ClipRRect(
+                                  borderRadius: BorderRadius.circular(
+                                    lerpDouble(8, 16, t)!,
+                                  ),
+                                  child: child,
+                                )
+                              : _AlbumArt(
+                                  track: track,
+                                  radius: lerpDouble(8, 16, t)!,
+                                  openness: _open.value,
                                 ),
-                                child: child,
-                              )
-                            : _AlbumArt(
-                                track: track,
-                                radius: lerpDouble(8, 16, t)!,
-                                openness: _open.value,
-                              ),
                         ),
                       ),
                     );

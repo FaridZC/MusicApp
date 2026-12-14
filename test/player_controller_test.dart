@@ -51,6 +51,20 @@ void main() {
     expect(state().upNext, [c]);
   });
 
+  test('cerrar detiene todo y deshacer lo vuelve a poner', () async {
+    await ctrl().playTracks([a, b, c], startIndex: 1);
+    await ctrl().seek(const Duration(seconds: 30));
+    await ctrl().close();
+    expect(state().current, isNull);
+    expect(state().queue, isEmpty);
+    expect(engine.closes, 1);
+
+    await ctrl().undoClose();
+    expect(state().current, b);
+    expect(state().queue, [a, b, c]);
+    expect(engine.seeks.last, const Duration(seconds: 30));
+  });
+
   test('siguiente y anterior', () async {
     await ctrl().playTracks([a, b, c]);
     await ctrl().next();

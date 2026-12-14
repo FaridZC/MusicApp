@@ -4,7 +4,11 @@ import 'package:material_ui/material_ui.dart';
 /// acciones que no tienen un `BuildContext` a mano.
 final appMessenger = GlobalKey<ScaffoldMessengerState>();
 
-void showAppMessage(String text, {String? actionLabel, VoidCallback? onAction}) {
+void showAppMessage(
+  String text, {
+  String? actionLabel,
+  VoidCallback? onAction,
+}) {
   appMessenger.currentState
     ?..hideCurrentSnackBar()
     ..showSnackBar(

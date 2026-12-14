@@ -78,8 +78,9 @@ final searchSuggestionsProvider = FutureProvider.autoDispose
     });
 
 /// Búsquedas recientes (guardadas en el celular), la más nueva primero.
-final recentSearchesProvider =
-    NotifierProvider<RecentSearches, List<String>>(RecentSearches.new);
+final recentSearchesProvider = NotifierProvider<RecentSearches, List<String>>(
+  RecentSearches.new,
+);
 
 class RecentSearches extends Notifier<List<String>> {
   static const _key = 'recent_searches';

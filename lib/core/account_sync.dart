@@ -53,7 +53,9 @@ final accountSyncProvider = Provider<void>((ref) {
     try {
       final saved = await repo.loadSettings();
       if (saved['palette'] case final String id) {
-        await ref.read(themeControllerProvider.notifier).select(paletteById(id));
+        await ref
+            .read(themeControllerProvider.notifier)
+            .select(paletteById(id));
       }
       if (saved['theme_mode'] case final String mode) {
         await ref

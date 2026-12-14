@@ -1,4 +1,3 @@
-
 import 'package:cached_network_image/cached_network_image.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -506,8 +505,7 @@ class _PostCardState extends ConsumerState<PostCard>
             padding: const EdgeInsets.fromLTRB(12, 10, 12, 0),
             child: SharedPlaylistCard(playlist: post.playlist!),
           ),
-        if (post.track != null &&
-            !post.overlays.any((o) => o.isSong))
+        if (post.track != null && !post.overlays.any((o) => o.isSong))
           Padding(
             padding: const EdgeInsets.fromLTRB(12, 10, 12, 0),
             child: SongChip(post.track!),
@@ -631,7 +629,8 @@ class SharedPlaylistCard extends ConsumerWidget {
                 icon: const Icon(Icons.play_arrow_rounded),
                 onPressed: tracks == null || tracks.isEmpty
                     ? null
-                    : () => ref.read(playerProvider.notifier).playTracks(tracks),
+                    : () =>
+                          ref.read(playerProvider.notifier).playTracks(tracks),
               ),
             ],
           ),
@@ -729,8 +728,7 @@ Future<void> showComments(BuildContext context, Post post) {
                                 ],
                               ),
                               trailing:
-                                  c.author.id == myId ||
-                                      post.author.id == myId
+                                  c.author.id == myId || post.author.id == myId
                                   ? IconButton(
                                       tooltip: 'Eliminar comentario',
                                       icon: const Icon(
