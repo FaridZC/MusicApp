@@ -9,6 +9,7 @@ import '../../core/theme/app_themes.dart';
 import '../../core/theme/appearance_controller.dart';
 import '../../core/theme/theme_controller.dart';
 import '../auth/auth_providers.dart';
+import '../social/data/now_playing.dart';
 
 class SettingsScreen extends ConsumerWidget {
   const SettingsScreen({super.key});
@@ -164,6 +165,16 @@ void _showAccount(BuildContext context) => showAppSheet<void>(
             title: 'Cuenta',
             icon: Icons.person_outline,
             subtitle: user?.email,
+          ),
+          SwitchListTile(
+            contentPadding: const EdgeInsets.symmetric(horizontal: 20),
+            secondary: const Icon(Icons.graphic_eq_rounded),
+            title: const Text('Mostrar lo que escucho'),
+            subtitle: const Text(
+              'Tus seguidores ven "Escuchando ahora" en tu perfil.',
+            ),
+            value: ref.watch(shareNowPlayingProvider),
+            onChanged: ref.read(shareNowPlayingProvider.notifier).set,
           ),
           SheetAction(
             icon: Icons.logout,

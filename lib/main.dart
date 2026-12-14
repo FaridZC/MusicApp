@@ -15,6 +15,8 @@ import 'core/theme/appearance_controller.dart';
 import 'core/theme/theme_controller.dart';
 import 'features/music/data/music_providers.dart';
 import 'features/music/player/audio_engine.dart';
+import 'features/social/data/now_playing.dart';
+import 'features/social/data/social_providers.dart';
 import 'features/settings/update_sheet.dart';
 
 Future<void> main() async {
@@ -48,6 +50,10 @@ class _MusicAppState extends ConsumerState<MusicApp> {
   @override
   void initState() {
     super.initState();
+    _lifecycle = AppLifecycleListener(
+      onHide: () =>
+          ref.read(socialRepositoryProvider)?.touchLastSeen().ignore(),
+    );
     // Si la app se cerró de golpe la vez anterior, muestra el motivo.
     WidgetsBinding.instance.addPostFrameCallback((_) async {
       final router = ref.read(routerProvider);
@@ -57,9 +63,21 @@ class _MusicAppState extends ConsumerState<MusicApp> {
     });
   }
 
+  /// Al salir de la app (o pasarla a segundo plano) se anota la hora, así
+  /// en el chat se ve "Activo hace X min" con la hora real.
+  late final AppLifecycleListener _lifecycle;
+
+  @override
+  void dispose() {
+    _lifecycle.dispose();
+    super.dispose();
+  }
+
   @override
   Widget build(BuildContext context) {
-    ref.watch(accountSyncProvider);
+    ref
+      ..watch(accountSyncProvider)
+      ..watch(nowPlayingSyncProvider);
     final palette = ref.watch(themeControllerProvider);
     final look = ref.watch(appearanceProvider);
     return MaterialApp.router(

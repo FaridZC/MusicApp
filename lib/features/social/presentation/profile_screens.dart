@@ -9,8 +9,10 @@ import '../../../shared/app_shell.dart';
 import '../../music/data/music_source.dart';
 import '../../music/player/player_controller.dart';
 import '../../music/presentation/music_widgets.dart';
+import '../data/now_playing.dart';
 import '../data/social_models.dart';
 import '../data/social_providers.dart';
+import 'avatar_crop.dart';
 import 'social_widgets.dart';
 
 /// Tu perfil (pestaña Perfil).
@@ -221,6 +223,9 @@ class _ProfileBody extends ConsumerWidget {
                 ),
                 if (profile.bio != null && profile.bio!.isNotEmpty)
                   Text(profile.bio!),
+                if (ref.watch(nowPlayingProvider(userId)).value
+                    case final track?)
+                  _NowPlaying(track: track),
               ],
             ),
           ),
@@ -693,7 +698,12 @@ class _EditProfileScreenState extends ConsumerState<EditProfileScreen> {
                     customBorder: const CircleBorder(),
                     onTap: () async {
                       final img = await pickImage();
-                      if (img != null) setState(() => _avatar = img);
+                      if (img == null || !context.mounted) return;
+                      // Antes de subirla, se centra dentro del círculo.
+                      final cropped = await cropAvatar(context, img.bytes);
+                      if (cropped != null) {
+                        setState(() => _avatar = (bytes: cropped, ext: 'jpg'));
+                      }
                     },
                     child: _avatar == null
                         ? UserAvatar(me, radius: 48)
@@ -717,6 +727,70 @@ class _EditProfileScreenState extends ConsumerState<EditProfileScreen> {
                 ),
               ],
             ),
+    );
+  }
+}
+
+/// "Escuchando ahora": la canción que suena en el celular de esa persona.
+class _NowPlaying extends ConsumerWidget {
+  const _NowPlaying({required this.track});
+  final Track track;
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final scheme = Theme.of(context).colorScheme;
+    return Padding(
+      padding: const EdgeInsets.only(top: 8),
+      child: Material(
+        color: scheme.primaryContainer,
+        borderRadius: BorderRadius.circular(14),
+        clipBehavior: Clip.antiAlias,
+        child: InkWell(
+          onTap: () => showSongSheet(context, ref, track),
+          child: Padding(
+            padding: const EdgeInsets.fromLTRB(8, 8, 12, 8),
+            child: Row(
+              children: [
+                Artwork(track.artworkUrl, size: 40, radius: 8),
+                const SizedBox(width: 10),
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Row(
+                        children: [
+                          Icon(
+                            Icons.graphic_eq_rounded,
+                            size: 14,
+                            color: scheme.onPrimaryContainer,
+                          ),
+                          const SizedBox(width: 4),
+                          Text(
+                            'Escuchando ahora',
+                            style: TextStyle(
+                              fontSize: 12,
+                              color: scheme.onPrimaryContainer,
+                            ),
+                          ),
+                        ],
+                      ),
+                      Text(
+                        '${track.title} · ${track.artist}',
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: TextStyle(
+                          fontWeight: FontWeight.w700,
+                          color: scheme.onPrimaryContainer,
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+              ],
+            ),
+          ),
+        ),
+      ),
     );
   }
 }

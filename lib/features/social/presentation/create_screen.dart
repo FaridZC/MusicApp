@@ -3,7 +3,7 @@ import 'package:go_router/go_router.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../../../core/messenger.dart';
-import '../../../shared/app_shell.dart';
+import '../../../core/theme/theme_controller.dart';
 import '../../music/data/music_source.dart';
 import '../../music/player/player_controller.dart';
 import '../data/social_models.dart';
@@ -150,7 +150,6 @@ class _CreatePostScreenState extends ConsumerState<CreatePostScreen> {
   @override
   Widget build(BuildContext context) {
     final isStory = _kind == _Kind.story;
-    final scheme = Theme.of(context).colorScheme;
 
     Widget tool(IconData icon, String tip, VoidCallback onTap) => Padding(
       padding: const EdgeInsets.only(bottom: 8),
@@ -165,14 +164,80 @@ class _CreatePostScreenState extends ConsumerState<CreatePostScreen> {
       ),
     );
 
+    // Editor a pantalla completa, siempre oscuro (como el de Instagram),
+    // con los colores de la paleta elegida.
+    final palette = ref.watch(themeControllerProvider);
+    return Theme(
+      data: palette.toTheme(Brightness.dark, pureBlack: true),
+      child: PopScope(
+        canPop: !_dirty,
+        onPopInvokedWithResult: (didPop, _) {
+          if (!didPop) _close();
+        },
+        child: Builder(builder: (context) => _editor(context, isStory, tool)),
+      ),
+    );
+  }
+
+  /// Hay algo sin publicar.
+  bool get _dirty =>
+      _image != null ||
+      _layers.any((l) => !l.isSong) ||
+      _caption.text.isNotEmpty;
+
+  Future<void> _close() async {
+    if (_dirty) {
+      final discard = await showDialog<bool>(
+        context: context,
+        builder: (dialog) => AlertDialog(
+          title: const Text('¿Descartar?'),
+          content: const Text('Se perderá lo que preparaste.'),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.of(dialog).pop(false),
+              child: const Text('Seguir editando'),
+            ),
+            FilledButton(
+              onPressed: () => Navigator.of(dialog).pop(true),
+              child: const Text('Descartar'),
+            ),
+          ],
+        ),
+      );
+      if (discard != true || !mounted) return;
+      setState(() {
+        _image = null;
+        _layers = [..._layers.where((l) => l.isSong)];
+        _caption.clear();
+      });
+    }
+    if (!mounted) return;
+    context.canPop() ? context.pop() : context.go('/social');
+  }
+
+  Widget _editor(
+    BuildContext context,
+    bool isStory,
+    Widget Function(IconData, String, VoidCallback) tool,
+  ) {
+    final scheme = Theme.of(context).colorScheme;
     return Scaffold(
       appBar: AppBar(
-        title: const Text('Crear'),
-        actions: const [TopActions(inMusic: false)],
+        leading: IconButton(
+          tooltip: 'Cerrar',
+          icon: const Icon(Icons.close_rounded),
+          onPressed: _close,
+        ),
+        title: Text(isStory ? 'Nueva historia' : 'Nueva publicación'),
       ),
       body: SocialGuard(
         child: ListView(
-          padding: const EdgeInsets.fromLTRB(16, 0, 16, 180),
+          padding: EdgeInsets.fromLTRB(
+            16,
+            0,
+            16,
+            32 + MediaQuery.paddingOf(context).bottom,
+          ),
           children: [
             SegmentedButton<_Kind>(
               segments: const [

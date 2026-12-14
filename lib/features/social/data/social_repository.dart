@@ -35,6 +35,15 @@ abstract class SocialRepository {
 
   /// Crea tu perfil si falta y anota que estás activo.
   Future<void> ensureProfile();
+
+  /// Anota "visto por última vez" (para "Activo hace X min" en el chat).
+  Future<void> touchLastSeen();
+
+  /// "Escuchando ahora": la canción que suena (null = nada o pausada).
+  Future<void> setNowPlaying(Track? track);
+
+  /// Lo que escucha [userId] ahora mismo, o null.
+  Future<Track?> nowPlaying(String userId);
   Future<Map<String, dynamic>> loadSettings();
   Future<void> saveSettings(Map<String, dynamic> settings);
 
@@ -274,11 +283,43 @@ class SupabaseSocialRepository implements SocialRepository {
   @override
   Future<void> ensureProfile() async {
     await _db.rpc<void>('ensure_my_profile');
-    await _db
-        .from('profiles')
-        .update({'last_seen_at': DateTime.now().toUtc().toIso8601String()})
-        .eq('id', myId);
+    await touchLastSeen();
   }
+
+  @override
+  Future<void> setNowPlaying(Track? track) async {
+    try {
+      await _db
+          .from('profiles')
+          .update({
+            'now_playing': track?.toJson(),
+            'now_playing_at': DateTime.now().toUtc().toIso8601String(),
+          })
+          .eq('id', myId);
+    } catch (_) {
+      // Si falta la migración now_playing, la app sigue igual.
+    }
+  }
+
+  @override
+  Future<Track?> nowPlaying(String userId) async {
+    try {
+      final row = await _db
+          .from('profiles')
+          .select('now_playing, now_playing_at')
+          .eq('id', userId)
+          .maybeSingle();
+      return nowPlayingFrom(row, DateTime.now());
+    } catch (_) {
+      return null;
+    }
+  }
+
+  @override
+  Future<void> touchLastSeen() => _db
+      .from('profiles')
+      .update({'last_seen_at': DateTime.now().toUtc().toIso8601String()})
+      .eq('id', myId);
 
   @override
   Future<Map<String, dynamic>> loadSettings() async {
@@ -1011,3 +1052,16 @@ List<Map<String, dynamic>> sortByCreatedAt(List<Map<String, dynamic>> rows) =>
           DateTime.parse(a['created_at'] as String)
               .compareTo(DateTime.parse(b['created_at'] as String)),
     );
+
+/// Cuánto dura "Escuchando ahora" sin que llegue una canción nueva (por si
+/// la app se cerró sin avisar).
+const nowPlayingFresh = Duration(minutes: 12);
+
+/// Lee `now_playing` si se actualizó hace poco.
+Track? nowPlayingFrom(Map<String, dynamic>? row, DateTime now) {
+  final json = row?['now_playing'];
+  final at = DateTime.tryParse('${row?['now_playing_at']}');
+  if (json is! Map<String, dynamic> || at == null) return null;
+  if (now.difference(at) > nowPlayingFresh) return null;
+  return Track.fromJson(json);
+}

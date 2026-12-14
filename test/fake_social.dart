@@ -312,6 +312,16 @@ class FakeSocialRepository implements SocialRepository {
   @override
   Future<void> ensureProfile() async {}
 
+  final nowPlayingOf = <String, Track?>{};
+  @override
+  Future<void> setNowPlaying(Track? track) async => nowPlayingOf[myId] = track;
+  @override
+  Future<Track?> nowPlaying(String userId) async => nowPlayingOf[userId];
+
+  int lastSeenTouches = 0;
+  @override
+  Future<void> touchLastSeen() async => lastSeenTouches++;
+
   Map<String, dynamic> settings = {};
   @override
   Future<Map<String, dynamic>> loadSettings() async => settings;
