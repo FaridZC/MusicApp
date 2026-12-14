@@ -221,6 +221,22 @@ void main() {
     expect(find.text('@farid'), findsOneWidget);
   });
 
+  for (final width in [360.0, 300.0]) {
+    testWidgets('los números del perfil no se parten a ${width.toInt()} px', (
+      tester,
+    ) async {
+      tester.view.physicalSize = Size(width * 2, 1400);
+      tester.view.devicePixelRatio = 2;
+      addTearDown(tester.view.reset);
+      await start(tester, at: '/social/u/sis');
+      final label = find.text('publicaciones');
+      expect(label, findsOneWidget);
+      // Una sola línea: la altura es la de un renglón.
+      expect(tester.getSize(label).height, lessThan(30));
+      expect(tester.takeException(), isNull);
+    });
+  }
+
   testWidgets('doble toque en una publicación da me gusta', (tester) async {
     social.posts.add(
       Post(

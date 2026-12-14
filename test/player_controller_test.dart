@@ -51,18 +51,12 @@ void main() {
     expect(state().upNext, [c]);
   });
 
-  test('cerrar detiene todo y deshacer lo vuelve a poner', () async {
+  test('cerrar detiene todo y vacía la cola', () async {
     await ctrl().playTracks([a, b, c], startIndex: 1);
-    await ctrl().seek(const Duration(seconds: 30));
     await ctrl().close();
     expect(state().current, isNull);
     expect(state().queue, isEmpty);
     expect(engine.closes, 1);
-
-    await ctrl().undoClose();
-    expect(state().current, b);
-    expect(state().queue, [a, b, c]);
-    expect(engine.seeks.last, const Duration(seconds: 30));
   });
 
   test('siguiente y anterior', () async {
@@ -95,6 +89,16 @@ void main() {
       expect(engine.loaded, [a, b]);
     },
   );
+
+  test('un "terminó" repetido avanza solo una canción', () async {
+    await ctrl().playTracks([a, b, c]);
+    engine.statusCtrl
+      ..add(EngineStatus.ended)
+      ..add(EngineStatus.ended);
+    await pumpEventQueue();
+    expect(state().current, b);
+    expect(engine.loaded, [a, b]);
+  });
 
   test('repetir todo vuelve al inicio; repetir una repite la misma', () async {
     await ctrl().playTracks([a, b]);

@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter/foundation.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
@@ -8,10 +10,12 @@ import 'core/config.dart';
 import 'core/crash_report.dart';
 import 'core/messenger.dart';
 import 'core/router.dart';
+import 'core/updater.dart';
 import 'core/theme/appearance_controller.dart';
 import 'core/theme/theme_controller.dart';
 import 'features/music/data/music_providers.dart';
 import 'features/music/player/audio_engine.dart';
+import 'features/settings/update_sheet.dart';
 
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
@@ -45,9 +49,12 @@ class _MusicAppState extends ConsumerState<MusicApp> {
   void initState() {
     super.initState();
     // Si la app se cerró de golpe la vez anterior, muestra el motivo.
-    WidgetsBinding.instance.addPostFrameCallback(
-      (_) => showLastCrash(ref.read(routerProvider)),
-    );
+    WidgetsBinding.instance.addPostFrameCallback((_) async {
+      final router = ref.read(routerProvider);
+      await showLastCrash(router);
+      // Una vez al día revisa si hay una versión nueva en GitHub.
+      if (updatesSupported) unawaited(checkForUpdatesDaily(ref, router));
+    });
   }
 
   @override

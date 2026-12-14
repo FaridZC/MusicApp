@@ -43,7 +43,9 @@ void main() {
 
     await tester.tap(find.byTooltip('Ajustes').first);
     await tester.pumpAndSettle();
-    expect(find.text('Acid Olive'), findsOneWidget);
+    expect(find.text('Acid Olive'), findsOneWidget); // paleta actual
+    await tester.tap(find.text('Color'));
+    await tester.pumpAndSettle();
 
     await tester.tap(find.text('Coral'));
     await tester.pumpAndSettle();
@@ -96,7 +98,7 @@ void main() {
     expect(container.read(playerProvider).current, track('b'));
   });
 
-  testWidgets('el mini reproductor se cierra con la X y se puede deshacer', (
+  testWidgets('el mini reproductor se cierra con la X, sin aviso', (
     tester,
   ) async {
     await tester.pumpWidget(app());
@@ -111,10 +113,7 @@ void main() {
     await tester.pumpAndSettle();
     expect(container.read(playerProvider).current, isNull);
     expect(find.byType(MiniPlayer), findsNothing);
-
-    await tester.tap(find.text('Deshacer'));
-    await tester.pumpAndSettle();
-    expect(container.read(playerProvider).current, track('a'));
+    expect(find.byType(SnackBar), findsNothing);
   });
 
   testWidgets('deslizar el mini reproductor hacia abajo lo cierra', (
@@ -188,12 +187,14 @@ void main() {
 
     await tester.tap(find.byTooltip('Ajustes').first);
     await tester.pumpAndSettle();
+    await tester.tap(find.text('Apariencia'));
+    await tester.pumpAndSettle();
     await tester.tap(find.text('Oscuro'));
     await tester.pumpAndSettle();
     await tester.tap(find.text('Negro puro (OLED)'));
     await tester.pumpAndSettle();
 
-    final theme = Theme.of(tester.element(find.text('Apariencia')));
+    final theme = Theme.of(tester.element(find.text('Apariencia').first));
     expect(theme.brightness, Brightness.dark);
     expect(theme.scaffoldBackgroundColor, const Color(0xFF000000));
     expect(theme.colorScheme.primary, const Color(0xFFB5C96A));

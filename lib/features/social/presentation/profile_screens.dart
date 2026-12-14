@@ -102,7 +102,12 @@ class _ProfileBody extends ConsumerWidget {
                   fontWeight: FontWeight.w800,
                 ),
               ),
-              Text(label),
+              // En pantallas angostas la palabra se achica en vez de
+              // partirse en dos líneas ("publicacion / es").
+              FittedBox(
+                fit: BoxFit.scaleDown,
+                child: Text(label, maxLines: 1, softWrap: false),
+              ),
             ],
           ),
         ),
@@ -124,14 +129,32 @@ class _ProfileBody extends ConsumerWidget {
         children: [
           Padding(
             padding: const EdgeInsets.all(16),
-            child: Row(
-              children: [
-                UserAvatar(profile, radius: 40),
-                const SizedBox(width: 16),
-                stat(stats.posts, 'publicaciones'),
-                stat(stats.followers, 'seguidores', () => openNetwork(0)),
-                stat(stats.following, 'seguidos', () => openNetwork(1)),
-              ],
+            child: LayoutBuilder(
+              builder: (context, box) {
+                final numbers = [
+                  stat(stats.posts, 'publicaciones'),
+                  stat(stats.followers, 'seguidores', () => openNetwork(0)),
+                  stat(stats.following, 'seguidos', () => openNetwork(1)),
+                ];
+                // Celulares angostos: los números van debajo de la foto.
+                if (box.maxWidth < 330) {
+                  return Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      UserAvatar(profile, radius: 40),
+                      const SizedBox(height: 12),
+                      Row(children: numbers),
+                    ],
+                  );
+                }
+                return Row(
+                  children: [
+                    UserAvatar(profile, radius: 40),
+                    const SizedBox(width: 16),
+                    ...numbers,
+                  ],
+                );
+              },
             ),
           ),
           Padding(

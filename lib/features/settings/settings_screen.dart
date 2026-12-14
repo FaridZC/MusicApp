@@ -2,6 +2,9 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../../core/config.dart';
+import '../../core/updater.dart';
+import '../../shared/app_sheet.dart';
+import 'update_sheet.dart';
 import '../../core/theme/app_themes.dart';
 import '../../core/theme/appearance_controller.dart';
 import '../../core/theme/theme_controller.dart';
@@ -12,41 +15,97 @@ class SettingsScreen extends ConsumerWidget {
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
-    final current = ref.watch(themeControllerProvider);
+    final palette = ref.watch(themeControllerProvider);
     final look = ref.watch(appearanceProvider);
-    final appearance = ref.read(appearanceProvider.notifier);
     final user = AppConfig.hasSupabase ? ref.watch(currentUserProvider) : null;
+    final version = ref.watch(installedVersionProvider).value;
 
+    final modeName = switch (look.mode) {
+      ThemeMode.system => 'Sistema',
+      ThemeMode.light => 'Claro',
+      ThemeMode.dark => 'Oscuro',
+    };
+    var i = 0;
     return Scaffold(
       appBar: AppBar(title: const Text('Ajustes')),
       body: ListView(
-        padding: const EdgeInsets.all(16),
+        padding: const EdgeInsets.symmetric(vertical: 8),
         children: [
-          Text('Apariencia', style: Theme.of(context).textTheme.titleLarge),
-          const SizedBox(height: 12),
-          SegmentedButton<ThemeMode>(
-            segments: const [
-              ButtonSegment(
-                value: ThemeMode.system,
-                label: Text('Sistema'),
-                icon: Icon(Icons.brightness_auto),
-              ),
-              ButtonSegment(
-                value: ThemeMode.light,
-                label: Text('Claro'),
-                icon: Icon(Icons.light_mode_outlined),
-              ),
-              ButtonSegment(
-                value: ThemeMode.dark,
-                label: Text('Oscuro'),
-                icon: Icon(Icons.dark_mode_outlined),
-              ),
-            ],
-            selected: {look.mode},
-            onSelectionChanged: (v) => appearance.setMode(v.first),
+          SheetAction(
+            index: i++,
+            icon: Icons.brightness_6_outlined,
+            label: 'Apariencia',
+            subtitle: look.pureBlack ? '$modeName · Negro puro' : modeName,
+            onTap: () => _showAppearance(context),
+          ),
+          SheetAction(
+            index: i++,
+            icon: Icons.palette_outlined,
+            label: 'Color',
+            subtitle: palette.name,
+            onTap: () => _showColors(context),
+          ),
+          if (user != null)
+            SheetAction(
+              index: i++,
+              icon: Icons.person_outline,
+              label: 'Cuenta',
+              subtitle: user.email,
+              onTap: () => _showAccount(context),
+            ),
+          if (updatesSupported)
+            SheetAction(
+              index: i++,
+              icon: Icons.system_update_outlined,
+              label: 'Buscar actualizaciones',
+              subtitle: version,
+              onTap: () => checkForUpdates(context),
+            ),
+        ],
+      ),
+    );
+  }
+}
+
+void _showAppearance(BuildContext context) => showAppSheet<void>(
+  context: context,
+  builder: (sheet) => Consumer(
+    builder: (context, ref, _) {
+      final look = ref.watch(appearanceProvider);
+      final appearance = ref.read(appearanceProvider.notifier);
+      return Column(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          const SheetHeader(
+            title: 'Apariencia',
+            icon: Icons.brightness_6_outlined,
+          ),
+          Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 16),
+            child: SegmentedButton<ThemeMode>(
+              segments: const [
+                ButtonSegment(
+                  value: ThemeMode.system,
+                  label: Text('Sistema'),
+                  icon: Icon(Icons.brightness_auto),
+                ),
+                ButtonSegment(
+                  value: ThemeMode.light,
+                  label: Text('Claro'),
+                  icon: Icon(Icons.light_mode_outlined),
+                ),
+                ButtonSegment(
+                  value: ThemeMode.dark,
+                  label: Text('Oscuro'),
+                  icon: Icon(Icons.dark_mode_outlined),
+                ),
+              ],
+              selected: {look.mode},
+              onSelectionChanged: (v) => appearance.setMode(v.first),
+            ),
           ),
           SwitchListTile(
-            contentPadding: EdgeInsets.zero,
+            contentPadding: const EdgeInsets.symmetric(horizontal: 20),
             title: const Text('Negro puro (OLED)'),
             subtitle: const Text(
               'En modo oscuro, el fondo es totalmente negro para ahorrar batería.',
@@ -54,39 +113,72 @@ class SettingsScreen extends ConsumerWidget {
             value: look.pureBlack,
             onChanged: appearance.setPureBlack,
           ),
-          const SizedBox(height: 24),
-          Text('Color', style: Theme.of(context).textTheme.titleLarge),
-          const SizedBox(height: 16),
-          Wrap(
-            spacing: 12,
-            runSpacing: 12,
-            children: [
-              for (final p in appPalettes)
-                _PaletteTile(
-                  palette: p,
-                  selected: p.id == current.id,
-                  onTap: () =>
-                      ref.read(themeControllerProvider.notifier).select(p),
-                ),
-            ],
-          ),
-          const SizedBox(height: 32),
-          if (user != null) ...[
-            Text('Cuenta', style: Theme.of(context).textTheme.titleLarge),
-            ListTile(
-              contentPadding: EdgeInsets.zero,
-              title: Text(user.email ?? ''),
-              trailing: TextButton(
-                onPressed: () => ref.read(supabaseProvider).auth.signOut(),
-                child: const Text('Cerrar sesión'),
-              ),
-            ),
-          ],
+          const SizedBox(height: 8),
         ],
-      ),
-    );
-  }
-}
+      );
+    },
+  ),
+);
+
+void _showColors(BuildContext context) => showAppSheet<void>(
+  context: context,
+  builder: (sheet) => Consumer(
+    builder: (context, ref, _) {
+      final current = ref.watch(themeControllerProvider);
+      return Column(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          const SheetHeader(title: 'Color', icon: Icons.palette_outlined),
+          Padding(
+            padding: const EdgeInsets.fromLTRB(16, 0, 16, 16),
+            child: Wrap(
+              spacing: 12,
+              runSpacing: 12,
+              alignment: WrapAlignment.center,
+              children: [
+                for (final p in appPalettes)
+                  _PaletteTile(
+                    palette: p,
+                    selected: p.id == current.id,
+                    onTap: () =>
+                        ref.read(themeControllerProvider.notifier).select(p),
+                  ),
+              ],
+            ),
+          ),
+        ],
+      );
+    },
+  ),
+);
+
+void _showAccount(BuildContext context) => showAppSheet<void>(
+  context: context,
+  builder: (sheet) => Consumer(
+    builder: (context, ref, _) {
+      final user = ref.watch(currentUserProvider);
+      return Column(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          SheetHeader(
+            title: 'Cuenta',
+            icon: Icons.person_outline,
+            subtitle: user?.email,
+          ),
+          SheetAction(
+            icon: Icons.logout,
+            label: 'Cerrar sesión',
+            onTap: () {
+              Navigator.of(sheet).pop();
+              ref.read(supabaseProvider).auth.signOut();
+            },
+          ),
+          const SizedBox(height: 8),
+        ],
+      );
+    },
+  ),
+);
 
 class _PaletteTile extends StatelessWidget {
   const _PaletteTile({
@@ -106,7 +198,7 @@ class _PaletteTile extends StatelessWidget {
       onTap: onTap,
       borderRadius: BorderRadius.circular(16),
       child: Container(
-        width: 150,
+        width: 140,
         padding: const EdgeInsets.all(12),
         decoration: BoxDecoration(
           color: dark ? palette.darkSurface : palette.lightSurface,

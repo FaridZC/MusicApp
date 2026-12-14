@@ -30,9 +30,33 @@ jobs:
 
       # Las claves son opcionales: sin ellas la app abre igual (sin cuenta y
       # sin canciones). Se configuran en Settings > Secrets and variables > Actions.
+      # Firma fija (secretos ANDROID_KEYSTORE_BASE64 y ANDROID_KEYSTORE_PASSWORD).
+      # Sin ellos se firma con una llave temporal y habría que desinstalar.
+      - name: Preparar la firma
+        env:
+          KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+          KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+        run: |
+          if [ -z "$KEYSTORE_BASE64" ]; then
+            echo "::warning::Faltan los secretos de la firma: el APK no se podrá instalar encima del anterior."
+            exit 0
+          fi
+          echo "$KEYSTORE_BASE64" | base64 -d > android/app/release.jks
+          {
+            echo "storeFile=app/release.jks"
+            echo "storePassword=$KEYSTORE_PASSWORD"
+            echo "keyPassword=$KEYSTORE_PASSWORD"
+            echo "keyAlias=musicapp"
+          } > android/key.properties
+
+      # El número de versión sube solo (el mismo de "build-N" en Releases):
+      # así Android sabe que es una versión más nueva y la app puede
+      # comparar con la que tiene instalada.
       - name: Compilar APK
         run: >
           flutter build apk --release
+          --build-number=${{ github.run_number }}
+          --build-name=1.0.${{ github.run_number }}
           --dart-define=SUPABASE_URL=${{ secrets.SUPABASE_URL }}
           --dart-define=SUPABASE_PUBLISHABLE_KEY=${{ secrets.SUPABASE_PUBLISHABLE_KEY }}
           --dart-define=YOUTUBE_API_KEY=${{ secrets.YOUTUBE_API_KEY }}
@@ -52,6 +76,6 @@ jobs:
         with:
           tag_name: build-${{ github.run_number }}
           name: Music App (versión ${{ github.run_number }})
-          body: APK generado automáticamente desde main (${{ github.sha }}).
+          body: ${{ github.event.head_commit.message }}
           prerelease: true
           files: music-app.apk
