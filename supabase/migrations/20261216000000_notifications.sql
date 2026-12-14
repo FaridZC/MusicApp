@@ -17,6 +17,7 @@ create table if not exists public.push_tokens (
 );
 create index if not exists push_tokens_user_idx on public.push_tokens (user_id);
 alter table public.push_tokens enable row level security;
+drop policy if exists "mis celulares" on public.push_tokens;
 create policy "mis celulares" on public.push_tokens
   for all to authenticated
   using (user_id = auth.uid()) with check (user_id = auth.uid());
@@ -45,8 +46,10 @@ create table if not exists public.notifications (
 create index if not exists notifications_user_idx
   on public.notifications (user_id, created_at desc);
 alter table public.notifications enable row level security;
+drop policy if exists "mi actividad" on public.notifications;
 create policy "mi actividad" on public.notifications
   for select to authenticated using (user_id = auth.uid());
+drop policy if exists "marcar actividad leída" on public.notifications;
 create policy "marcar actividad leída" on public.notifications
   for update to authenticated
   using (user_id = auth.uid()) with check (user_id = auth.uid());
