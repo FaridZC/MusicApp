@@ -25,6 +25,7 @@ import '../data/notifications.dart';
 import '../data/social_models.dart';
 import '../data/social_providers.dart';
 import 'social_widgets.dart';
+import '../../../shared/glass.dart';
 
 /// Máximo por archivo en el chat (también lo limita Supabase).
 const maxChatFileBytes = 10 * 1024 * 1024;
@@ -43,7 +44,7 @@ class MessagesScreen extends ConsumerWidget {
       appBar: AppBar(
         title: const Text('Mensajes'),
         actions: [
-          IconButton(
+          GlassIconButton(
             tooltip: 'Nuevo mensaje',
             icon: const Icon(Icons.edit_square),
             onPressed: () => context.push('/social/buscar'),
@@ -689,7 +690,7 @@ class _ChatScreenState extends ConsumerState<ChatScreen> {
         actions: [
           // "Escuchar juntos" ya está en el botón +; aquí va la info del
           // chat (fotos, audios y archivos enviados), como en WhatsApp.
-          IconButton(
+          GlassIconButton(
             tooltip: 'Info del chat',
             icon: const Icon(Icons.more_vert),
             onPressed: _openInfo,

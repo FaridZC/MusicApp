@@ -10,6 +10,7 @@ import '../data/social_models.dart';
 import '../data/social_providers.dart';
 import 'activity_screen.dart';
 import 'social_widgets.dart';
+import '../../../shared/glass.dart';
 
 const _bottomSpace = EdgeInsets.only(bottom: 180);
 
@@ -23,7 +24,7 @@ class SocialHomeScreen extends ConsumerWidget {
         title: const Text('Social'),
         actions: [
           const ActivityButton(),
-          IconButton(
+          GlassIconButton(
             tooltip: 'Buscar personas',
             icon: const Icon(Icons.person_search_outlined),
             onPressed: () => context.push('/social/buscar'),
@@ -153,7 +154,7 @@ class _StoriesRow extends ConsumerWidget {
                       padding: const EdgeInsets.all(2),
                       decoration: BoxDecoration(
                         shape: BoxShape.circle,
-                        color: Theme.of(context).scaffoldBackgroundColor,
+                        color: scheme.surface,
                       ),
                       child: avatar,
                     ),

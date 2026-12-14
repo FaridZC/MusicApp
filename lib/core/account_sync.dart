@@ -27,6 +27,8 @@ final accountSyncProvider = Provider<void>((ref) {
       'palette': ref.read(themeControllerProvider).id,
       'theme_mode': look.mode.name,
       'pure_black': look.pureBlack,
+      'glass': look.glass,
+      'reduce_transparency': look.reduceTransparency,
     };
   }
 
@@ -67,6 +69,8 @@ final accountSyncProvider = Provider<void>((ref) {
                   orElse: () => ThemeMode.system,
                 ),
                 pureBlack: saved['pure_black'] == true,
+                glass: saved['glass'] == true,
+                reduceTransparency: saved['reduce_transparency'] == true,
               ),
             );
       }

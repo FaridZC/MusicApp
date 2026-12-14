@@ -6,6 +6,7 @@ import '../data/notifications.dart';
 import '../data/social_models.dart';
 import '../data/social_providers.dart';
 import 'social_widgets.dart';
+import '../../../shared/glass.dart';
 
 /// Campana de Social con un puntito si hay actividad sin ver.
 class ActivityButton extends ConsumerWidget {
@@ -14,14 +15,16 @@ class ActivityButton extends ConsumerWidget {
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final n = ref.watch(unreadActivityProvider).value ?? 0;
-    return IconButton(
-      tooltip: 'Actividad',
-      icon: Badge(
-        isLabelVisible: n > 0,
-        label: Text(n > 99 ? '99+' : '$n'),
-        child: Icon(n > 0 ? Icons.favorite : Icons.favorite_border),
+    // El globito va por fuera del botón, para que no lo tape el círculo.
+    return Badge(
+      isLabelVisible: n > 0,
+      label: Text(n > 99 ? '99+' : '$n'),
+      offset: const Offset(-2, 2),
+      child: GlassIconButton(
+        tooltip: 'Actividad',
+        icon: Icon(n > 0 ? Icons.favorite : Icons.favorite_border),
+        onPressed: () => context.push('/social/actividad'),
       ),
-      onPressed: () => context.push('/social/actividad'),
     );
   }
 }

@@ -1,5 +1,7 @@
 import 'package:material_ui/material_ui.dart';
 
+import '../../shared/glass.dart';
+
 /// Un tema de color de la app. Cada tema define su versión clara y oscura;
 /// la app elige una u otra según el modo del sistema.
 class AppPalette {
@@ -29,7 +31,16 @@ class AppPalette {
 
   /// Con [pureBlack] (solo en oscuro) el fondo es negro total para ahorrar
   /// batería en pantallas OLED; las tarjetas conservan un leve tono del tema.
-  ThemeData toTheme(Brightness brightness, {bool pureBlack = false}) {
+  ///
+  /// Con [glass] activado (estilo Cristal) las pantallas son transparentes
+  /// para dejar ver el fondo degradado (`GlassBackdrop`), las tarjetas son
+  /// translúcidas con borde brillante y la flecha de volver va en un círculo
+  /// de vidrio.
+  ThemeData toTheme(
+    Brightness brightness, {
+    bool pureBlack = false,
+    GlassTheme glass = const GlassTheme(),
+  }) {
     final dark = brightness == Brightness.dark;
     final oled = dark && pureBlack;
     final background = oled
@@ -43,6 +54,11 @@ class AppPalette {
         ? darkSurface
         : lightSurface;
     final text = dark ? darkText : lightText;
+    final on = glass.enabled;
+    final rim = Colors.white.withValues(alpha: dark ? 0.14 : 0.6);
+    final glassCard = glass.reduceTransparency
+        ? Color.alphaBlend(accent.withValues(alpha: 0.06), surface)
+        : surface.withValues(alpha: dark ? 0.55 : 0.6);
 
     final scheme =
         ColorScheme.fromSeed(
@@ -60,9 +76,33 @@ class AppPalette {
     return ThemeData(
       useMaterial3: true,
       colorScheme: scheme,
-      scaffoldBackgroundColor: background,
+      extensions: [glass],
+      scaffoldBackgroundColor: on ? Colors.transparent : background,
+      // En Cristal la pantalla nueva se funde sobre la anterior (son
+      // transparentes y no deben verse una encima de la otra).
+      pageTransitionsTheme: on
+          ? const PageTransitionsTheme(
+              builders: {
+                TargetPlatform.android: FadeForwardsPageTransitionsBuilder(),
+                TargetPlatform.iOS: FadeForwardsPageTransitionsBuilder(),
+                TargetPlatform.windows: FadeForwardsPageTransitionsBuilder(),
+                TargetPlatform.linux: FadeForwardsPageTransitionsBuilder(),
+                TargetPlatform.macOS: FadeForwardsPageTransitionsBuilder(),
+              },
+            )
+          : null,
+      actionIconTheme: on
+          ? ActionIconThemeData(
+              backButtonIconBuilder: (_) =>
+                  const GlassCircle(child: Icon(Icons.arrow_back_rounded)),
+              closeButtonIconBuilder: (_) =>
+                  const GlassCircle(child: Icon(Icons.close_rounded)),
+            )
+          : null,
       appBarTheme: AppBarTheme(
-        backgroundColor: background,
+        backgroundColor: on ? Colors.transparent : background,
+        surfaceTintColor: on ? Colors.transparent : null,
+        scrolledUnderElevation: on ? 0 : null,
         foregroundColor: text,
         elevation: 0,
         centerTitle: false,
@@ -73,22 +113,40 @@ class AppPalette {
         ),
       ),
       cardTheme: CardThemeData(
-        color: surface,
+        color: on ? glassCard : surface,
         elevation: 0,
-        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
+        shape: RoundedRectangleBorder(
+          borderRadius: BorderRadius.circular(on ? 22 : 16),
+          side: on ? BorderSide(color: rim) : BorderSide.none,
+        ),
       ),
       navigationBarTheme: NavigationBarThemeData(
-        backgroundColor: surface,
-        indicatorColor: accent.withValues(alpha: 0.35),
+        backgroundColor: on ? Colors.transparent : surface,
+        indicatorColor: accent.withValues(alpha: on ? 0.28 : 0.35),
         elevation: 0,
       ),
+      popupMenuTheme: on
+          ? PopupMenuThemeData(
+              color: surface.withValues(alpha: 0.96),
+              shape: RoundedRectangleBorder(
+                borderRadius: BorderRadius.circular(18),
+                side: BorderSide(color: rim),
+              ),
+            )
+          : null,
       inputDecorationTheme: InputDecorationTheme(
         filled: true,
-        fillColor: surface,
+        fillColor: on ? glassCard : surface,
         border: OutlineInputBorder(
-          borderRadius: BorderRadius.circular(14),
-          borderSide: BorderSide.none,
+          borderRadius: BorderRadius.circular(on ? 22 : 14),
+          borderSide: on ? BorderSide(color: rim) : BorderSide.none,
         ),
+        enabledBorder: on
+            ? OutlineInputBorder(
+                borderRadius: BorderRadius.circular(22),
+                borderSide: BorderSide(color: rim),
+              )
+            : null,
       ),
     );
   }
