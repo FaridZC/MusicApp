@@ -1,5 +1,7 @@
 import 'package:material_ui/material_ui.dart';
 
+import 'glass.dart';
+
 /// Muestra una "hoja" como ventana flotante centrada en la pantalla, por
 /// encima de todo (barra inferior, mini reproductor y botones de Android),
 /// así siempre se pueden tocar todas las opciones. Si no cabe, se desplaza.
@@ -18,7 +20,9 @@ Future<T?> showAppSheet<T>({
     useRootNavigator: true,
     barrierDismissible: true,
     barrierLabel: 'Cerrar',
-    barrierColor: Colors.black54,
+    barrierColor: GlassTheme.of(context).enabled
+        ? Colors.black26
+        : Colors.black54,
     transitionDuration: const Duration(milliseconds: 320),
     pageBuilder: (sheet, _, _) => _SheetFrame(
       scrollable: scrollable,
@@ -61,38 +65,47 @@ class _SheetFrame extends StatelessWidget {
         media.padding.vertical -
         media.viewInsets.bottom -
         32;
-    final card = Material(
-      color: scheme.surfaceContainerLow,
-      surfaceTintColor: scheme.primary,
-      elevation: 8,
-      shadowColor: Colors.black45,
-      borderRadius: BorderRadius.circular(28),
-      clipBehavior: Clip.antiAlias,
-      child: DecoratedBox(
-        decoration: BoxDecoration(
-          gradient: LinearGradient(
-            begin: Alignment.topCenter,
-            end: Alignment.bottomCenter,
-            colors: [
-              scheme.primary.withValues(alpha: 0.10),
-              scheme.surfaceContainerLow,
-            ],
-          ),
-        ),
-        child: scrollable
-            ? SingleChildScrollView(
-                padding: const EdgeInsets.fromLTRB(0, 16, 0, 12),
-                child: child,
-              )
-            : SizedBox(
-                height: (media.size.height * height).clamp(0, free),
-                child: Padding(
-                  padding: const EdgeInsets.only(top: 16),
-                  child: child,
+    final content = scrollable
+        ? SingleChildScrollView(
+            padding: const EdgeInsets.fromLTRB(0, 16, 0, 12),
+            child: child,
+          )
+        : SizedBox(
+            height: (media.size.height * height).clamp(0, free),
+            child: Padding(
+              padding: const EdgeInsets.only(top: 16),
+              child: child,
+            ),
+          );
+    // En Cristal la ventana es de vidrio (un poco más tapada, para leer bien).
+    final card = GlassTheme.of(context).enabled
+        ? GlassSurface(
+            borderRadius: BorderRadius.circular(32),
+            opacity: 0.72,
+            sigma: 30,
+            child: Material(type: MaterialType.transparency, child: content),
+          )
+        : Material(
+            color: scheme.surfaceContainerLow,
+            surfaceTintColor: scheme.primary,
+            elevation: 8,
+            shadowColor: Colors.black45,
+            borderRadius: BorderRadius.circular(28),
+            clipBehavior: Clip.antiAlias,
+            child: DecoratedBox(
+              decoration: BoxDecoration(
+                gradient: LinearGradient(
+                  begin: Alignment.topCenter,
+                  end: Alignment.bottomCenter,
+                  colors: [
+                    scheme.primary.withValues(alpha: 0.10),
+                    scheme.surfaceContainerLow,
+                  ],
                 ),
               ),
-      ),
-    );
+              child: content,
+            ),
+          );
     return SafeArea(
       child: Padding(
         // Sube con el teclado y deja aire alrededor.
@@ -176,7 +189,8 @@ class SheetHeader extends StatelessWidget {
               ],
             ),
           ),
-          IconButton.filledTonal(
+          GlassIconButton(
+            tonal: true,
             tooltip: 'Cerrar',
             icon: const Icon(Icons.close_rounded),
             onPressed: onClose ?? () => Navigator.of(context).maybePop(),
@@ -213,6 +227,7 @@ class SheetAction extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final scheme = Theme.of(context).colorScheme;
+    final glass = GlassTheme.of(context).enabled;
     return StaggeredIn(
       index: index,
       child: Padding(
@@ -234,7 +249,14 @@ class SheetAction extends StatelessWidget {
                       shape: BoxShape.circle,
                       color: highlighted
                           ? scheme.primary
+                          : glass
+                          ? scheme.secondaryContainer.withValues(alpha: 0.55)
                           : scheme.secondaryContainer,
+                      border: glass && !highlighted
+                          ? Border.all(
+                              color: Colors.white.withValues(alpha: 0.35),
+                            )
+                          : null,
                     ),
                     child: Icon(
                       icon,

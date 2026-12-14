@@ -1,0 +1,352 @@
+import 'dart:ui' show ImageFilter;
+
+import 'package:material_ui/material_ui.dart';
+
+/// Ajustes del estilo "Cristal" (tipo Liquid Glass), guardados en el tema.
+/// Sin esta extensión (o con [enabled] en false) todo se ve "Clásico".
+class GlassTheme extends ThemeExtension<GlassTheme> {
+  const GlassTheme({this.enabled = false, this.reduceTransparency = false});
+
+  /// Estilo Cristal elegido en Ajustes > Estilo.
+  final bool enabled;
+
+  /// "Reducir transparencia": el vidrio pasa a color sólido, sin desenfoque
+  /// (más liviano para celulares antiguos).
+  final bool reduceTransparency;
+
+  /// Si hay que desenfocar lo que queda detrás.
+  bool get blur => enabled && !reduceTransparency;
+
+  static GlassTheme of(BuildContext context) =>
+      Theme.of(context).extension<GlassTheme>() ?? const GlassTheme();
+
+  @override
+  GlassTheme copyWith({bool? enabled, bool? reduceTransparency}) => GlassTheme(
+    enabled: enabled ?? this.enabled,
+    reduceTransparency: reduceTransparency ?? this.reduceTransparency,
+  );
+
+  @override
+  GlassTheme lerp(GlassTheme? other, double t) =>
+      t < 0.5 ? this : (other ?? this);
+}
+
+/// Superficie de vidrio: desenfoca lo que hay detrás, lo tiñe con el color
+/// de la app y le pone un borde brillante con un reflejo suave arriba.
+///
+/// Con "Reducir transparencia" se dibuja con un color sólido parecido.
+/// [circle] la hace redonda (para botones).
+class GlassSurface extends StatelessWidget {
+  const GlassSurface({
+    super.key,
+    required this.child,
+    this.borderRadius = const BorderRadius.all(Radius.circular(24)),
+    this.circle = false,
+    this.opacity = 0.55,
+    this.sigma = 22,
+    this.shadow = true,
+  });
+
+  final Widget child;
+  final BorderRadius borderRadius;
+  final bool circle;
+
+  /// Cuánto tapa el tinte (0 = vidrio transparente, 1 = sólido).
+  final double opacity;
+  final double sigma;
+  final bool shadow;
+
+  @override
+  Widget build(BuildContext context) {
+    final glass = GlassTheme.of(context);
+    final scheme = Theme.of(context).colorScheme;
+    final dark = Theme.of(context).brightness == Brightness.dark;
+    final solid = !glass.blur;
+    final base = scheme.surfaceContainer;
+    final tint = solid
+        ? Color.alphaBlend(scheme.primary.withValues(alpha: 0.06), base)
+        : base.withValues(alpha: opacity);
+    final shape = circle ? BoxShape.circle : BoxShape.rectangle;
+    final radius = circle ? null : borderRadius;
+
+    Widget body = DecoratedBox(
+      decoration: BoxDecoration(
+        shape: shape,
+        borderRadius: radius,
+        // Reflejo: más claro arriba, se apaga hacia abajo.
+        gradient: LinearGradient(
+          begin: Alignment.topCenter,
+          end: Alignment.bottomCenter,
+          colors: [
+            Colors.white.withValues(alpha: dark ? 0.10 : 0.35),
+            Colors.white.withValues(alpha: 0),
+          ],
+          stops: const [0, 0.6],
+        ),
+      ),
+      position: DecorationPosition.foreground,
+      child: DecoratedBox(
+        decoration: BoxDecoration(
+          shape: shape,
+          borderRadius: radius,
+          color: tint,
+        ),
+        child: child,
+      ),
+    );
+
+    // Borde fino y brillante, más fuerte arriba a la izquierda.
+    body = CustomPaint(
+      foregroundPainter: _RimPainter(
+        circle: circle,
+        radius: borderRadius,
+        dark: dark,
+      ),
+      child: body,
+    );
+
+    if (!solid) {
+      body = BackdropFilter(
+        filter: ImageFilter.blur(sigmaX: sigma, sigmaY: sigma),
+        child: body,
+      );
+    }
+    body = circle
+        ? ClipOval(child: body)
+        : ClipRRect(borderRadius: borderRadius, child: body);
+
+    if (!shadow) return body;
+    return DecoratedBox(
+      decoration: BoxDecoration(
+        shape: shape,
+        borderRadius: radius,
+        boxShadow: [
+          BoxShadow(
+            color: Colors.black.withValues(alpha: dark ? 0.35 : 0.12),
+            blurRadius: 18,
+            offset: const Offset(0, 6),
+          ),
+        ],
+      ),
+      child: body,
+    );
+  }
+}
+
+class _RimPainter extends CustomPainter {
+  const _RimPainter({
+    required this.circle,
+    required this.radius,
+    required this.dark,
+  });
+  final bool circle;
+  final BorderRadius radius;
+  final bool dark;
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    final rect = Offset.zero & size;
+    final paint = Paint()
+      ..style = PaintingStyle.stroke
+      ..strokeWidth = 1.2
+      ..shader = LinearGradient(
+        begin: Alignment.topLeft,
+        end: Alignment.bottomRight,
+        colors: [
+          Colors.white.withValues(alpha: dark ? 0.45 : 0.85),
+          Colors.white.withValues(alpha: dark ? 0.06 : 0.25),
+          Colors.white.withValues(alpha: dark ? 0.18 : 0.5),
+        ],
+        stops: const [0, 0.55, 1],
+      ).createShader(rect);
+    final inner = rect.deflate(0.6);
+    if (circle) {
+      canvas.drawOval(inner, paint);
+    } else {
+      canvas.drawRRect(radius.toRRect(inner), paint);
+    }
+  }
+
+  @override
+  bool shouldRepaint(_RimPainter old) =>
+      old.circle != circle || old.radius != radius || old.dark != dark;
+}
+
+/// Se "hunde" un poco mientras se mantiene apretado.
+class PressScale extends StatefulWidget {
+  const PressScale({super.key, required this.child, this.scale = 0.9});
+  final Widget child;
+  final double scale;
+
+  @override
+  State<PressScale> createState() => _PressScaleState();
+}
+
+class _PressScaleState extends State<PressScale> {
+  var _down = false;
+
+  void _set(bool down) {
+    if (_down != down) setState(() => _down = down);
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return Listener(
+      onPointerDown: (_) => _set(true),
+      onPointerUp: (_) => _set(false),
+      onPointerCancel: (_) => _set(false),
+      child: AnimatedScale(
+        scale: _down ? widget.scale : 1,
+        duration: Duration(milliseconds: _down ? 90 : 220),
+        curve: _down ? Curves.easeOut : Curves.easeOutBack,
+        child: widget.child,
+      ),
+    );
+  }
+}
+
+/// Botón redondo. En Cristal es un círculo de vidrio que se hunde al
+/// tocarlo; en Clásico es el botón de siempre ([tonal] = con fondo suave).
+class GlassIconButton extends StatelessWidget {
+  const GlassIconButton({
+    super.key,
+    required this.icon,
+    required this.onPressed,
+    this.tooltip,
+    this.tonal = false,
+    this.size = 42,
+    this.iconSize = 22,
+    this.color,
+  });
+
+  final Widget icon;
+  final VoidCallback? onPressed;
+  final String? tooltip;
+  final bool tonal;
+  final double size;
+  final double iconSize;
+  final Color? color;
+
+  @override
+  Widget build(BuildContext context) {
+    if (!GlassTheme.of(context).enabled) {
+      return tonal
+          ? IconButton.filledTonal(
+              tooltip: tooltip,
+              iconSize: iconSize,
+              color: color,
+              icon: icon,
+              onPressed: onPressed,
+            )
+          : IconButton(
+              tooltip: tooltip,
+              iconSize: iconSize,
+              color: color,
+              icon: icon,
+              onPressed: onPressed,
+            );
+    }
+    final scheme = Theme.of(context).colorScheme;
+    Widget button = PressScale(
+      child: SizedBox.square(
+        dimension: size,
+        child: GlassSurface(
+          circle: true,
+          shadow: false,
+          opacity: 0.45,
+          sigma: 14,
+          child: Material(
+            type: MaterialType.transparency,
+            child: InkWell(
+              customBorder: const CircleBorder(),
+              onTap: onPressed,
+              child: Center(
+                child: IconTheme.merge(
+                  data: IconThemeData(
+                    size: iconSize,
+                    color: color ?? scheme.onSurface,
+                  ),
+                  child: icon,
+                ),
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+    if (tooltip != null) button = Tooltip(message: tooltip, child: button);
+    return Padding(
+      padding: const EdgeInsets.symmetric(horizontal: 3),
+      child: Semantics(button: true, child: button),
+    );
+  }
+}
+
+/// Círculo de vidrio solo de adorno, para íconos que ya están dentro de un
+/// botón (por ejemplo la flecha de volver de la barra de arriba).
+class GlassCircle extends StatelessWidget {
+  const GlassCircle({super.key, required this.child, this.size = 40});
+  final Widget child;
+  final double size;
+
+  @override
+  Widget build(BuildContext context) => SizedBox.square(
+    dimension: size,
+    child: GlassSurface(
+      circle: true,
+      shadow: false,
+      opacity: 0.45,
+      sigma: 14,
+      child: Center(child: child),
+    ),
+  );
+}
+
+/// Fondo de toda la app en Cristal: el color de fondo con manchas suaves
+/// del color de la paleta, para que el vidrio tenga algo que desenfocar.
+class GlassBackdrop extends StatelessWidget {
+  const GlassBackdrop({super.key, required this.child});
+  final Widget child;
+
+  @override
+  Widget build(BuildContext context) {
+    if (!GlassTheme.of(context).enabled) return child;
+    final scheme = Theme.of(context).colorScheme;
+    final dark = Theme.of(context).brightness == Brightness.dark;
+    final a = dark ? 0.38 : 0.30;
+
+    Widget blob(Alignment at, Color color, double radius) => Positioned.fill(
+      child: DecoratedBox(
+        decoration: BoxDecoration(
+          gradient: RadialGradient(
+            center: at,
+            radius: radius,
+            colors: [
+              color.withValues(alpha: a),
+              color.withValues(alpha: 0),
+            ],
+          ),
+        ),
+      ),
+    );
+
+    return Stack(
+      children: [
+        Positioned.fill(child: ColoredBox(color: scheme.surface)),
+        // Las manchas no cambian: se dibujan una vez y quedan guardadas.
+        Positioned.fill(
+          child: RepaintBoundary(
+            child: Stack(
+              children: [
+                blob(const Alignment(-1.1, -0.9), scheme.primary, 1.1),
+                blob(const Alignment(1.2, -0.1), scheme.tertiary, 0.9),
+                blob(const Alignment(-0.6, 1.1), scheme.secondary, 1.0),
+              ],
+            ),
+          ),
+        ),
+        Positioned.fill(child: child),
+      ],
+    );
+  }
+}

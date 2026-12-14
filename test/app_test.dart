@@ -6,6 +6,7 @@ import 'package:music_app/features/music/player/player_controller.dart';
 import 'package:music_app/features/music/player/player_ui.dart';
 import 'package:music_app/features/social/data/social_providers.dart';
 import 'package:music_app/main.dart';
+import 'package:music_app/shared/glass.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 import 'fake_social.dart';
@@ -202,5 +203,69 @@ void main() {
     final prefs = await SharedPreferences.getInstance();
     expect(prefs.getString('theme_mode'), 'dark');
     expect(prefs.getBool('pure_black'), isTrue);
+  });
+
+  testWidgets('estilo Cristal: vidrio en la barra, el reproductor y Ajustes', (
+    tester,
+  ) async {
+    await tester.pumpWidget(app());
+    await tester.pumpAndSettle();
+    expect(find.byType(GlassSurface), findsNothing); // Clásico por defecto
+
+    await tester.tap(find.byTooltip('Ajustes').first);
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Estilo'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const ValueKey('estilo-cristal')));
+    await tester.pumpAndSettle();
+
+    final prefs = await SharedPreferences.getInstance();
+    expect(prefs.getBool('ui_glass'), isTrue);
+    // La ventana de Ajustes ya es de vidrio y desenfoca lo de atrás.
+    expect(find.byType(BackdropFilter), findsWidgets);
+    final glass = GlassTheme.of(tester.element(find.text('Estilo').first));
+    expect(glass.enabled, isTrue);
+
+    // Reducir transparencia: sin desenfoque.
+    await tester.tap(find.text('Reducir transparencia'));
+    await tester.pumpAndSettle();
+    expect(prefs.getBool('reduce_transparency'), isTrue);
+    expect(find.byType(BackdropFilter), findsNothing);
+    expect(find.byType(GlassSurface), findsWidgets);
+
+    await tester.tap(find.byTooltip('Cerrar').last);
+    await tester.pumpAndSettle();
+    await tester.pageBack();
+    await tester.pumpAndSettle();
+
+    // La barra de abajo y el reproductor también son de vidrio.
+    final container = ProviderScope.containerOf(
+      tester.element(find.byType(MusicApp)),
+    );
+    await container.read(playerProvider.notifier).playTracks([
+      track('a'),
+      track('b'),
+    ]);
+    await tester.pumpAndSettle();
+    expect(
+      find.ancestor(
+        of: find.byType(NavigationBar),
+        matching: find.byType(GlassSurface),
+      ),
+      findsOneWidget,
+    );
+    expect(
+      find.descendant(
+        of: find.byType(MiniPlayer),
+        matching: find.byType(GlassSurface),
+      ),
+      findsOneWidget,
+    );
+    await tester.tap(find.byType(MiniPlayer));
+    await tester.pumpAndSettle();
+    expect(find.text('REPRODUCIENDO'), findsOneWidget);
+    await tester.tap(find.byTooltip('Siguiente').last);
+    await tester.pumpAndSettle();
+    expect(container.read(playerProvider).current, track('b'));
   });
 }

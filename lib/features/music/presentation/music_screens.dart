@@ -17,6 +17,7 @@ import '../data/music_providers.dart';
 import '../data/music_source.dart';
 import '../player/player_controller.dart';
 import 'music_widgets.dart';
+import '../../../shared/glass.dart';
 
 const _bottomSpace = EdgeInsets.only(bottom: 180);
 const favoritesId = 'favoritos';
@@ -232,7 +233,8 @@ class LibraryScreen extends ConsumerWidget {
       appBar: AppBar(
         title: const Text('Biblioteca'),
         actions: [
-          IconButton.filledTonal(
+          GlassIconButton(
+            tonal: true,
             tooltip: 'Nueva lista',
             icon: const Icon(Icons.add),
             onPressed: () async {

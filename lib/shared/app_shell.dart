@@ -1,6 +1,8 @@
 import 'package:go_router/go_router.dart';
 import 'package:material_ui/material_ui.dart';
 
+import 'glass.dart';
+
 class ShellDestination {
   const ShellDestination(
     this.icon,
@@ -53,6 +55,7 @@ class AppShell extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final scheme = Theme.of(context).colorScheme;
+    final glass = GlassTheme.of(context).enabled;
     return Scaffold(
       extendBody: true,
       body: navigationShell,
@@ -62,13 +65,13 @@ class AppShell extends StatelessWidget {
           mainAxisSize: MainAxisSize.min,
           children: [
             ?overlay,
-            ClipRRect(
-              borderRadius: BorderRadius.circular(32),
+            _NavFrame(
+              glass: glass,
               child: NavigationBar(
                 height: 68,
-                backgroundColor: scheme.surfaceContainer.withValues(
-                  alpha: 0.95,
-                ),
+                backgroundColor: glass
+                    ? Colors.transparent
+                    : scheme.surfaceContainer.withValues(alpha: 0.95),
                 selectedIndex: _destinationOf(navigationShell.currentIndex),
                 onDestinationSelected: (i) {
                   final opens = destinations[i].opens;
@@ -101,6 +104,20 @@ class AppShell extends StatelessWidget {
   }
 }
 
+/// En Cristal la barra es una cápsula de vidrio flotante.
+class _NavFrame extends StatelessWidget {
+  const _NavFrame({required this.glass, required this.child});
+  final bool glass;
+  final Widget child;
+
+  @override
+  Widget build(BuildContext context) {
+    final radius = BorderRadius.circular(32);
+    if (!glass) return ClipRRect(borderRadius: radius, child: child);
+    return GlassSurface(borderRadius: radius, opacity: 0.5, child: child);
+  }
+}
+
 /// Botones de la esquina superior: cambiar de sección y abrir Ajustes.
 class TopActions extends StatelessWidget {
   const TopActions({super.key, required this.inMusic});
@@ -111,13 +128,15 @@ class TopActions extends StatelessWidget {
     return Row(
       mainAxisSize: MainAxisSize.min,
       children: [
-        IconButton.filledTonal(
+        GlassIconButton(
+          tonal: true,
           tooltip: inMusic ? 'Ir a Social' : 'Ir a Música',
           icon: Icon(inMusic ? Icons.people_alt_outlined : Icons.music_note),
           onPressed: () => context.go(inMusic ? '/social' : '/musica'),
         ),
         const SizedBox(width: 8),
-        IconButton.filledTonal(
+        GlassIconButton(
+          tonal: true,
           tooltip: 'Ajustes',
           icon: const Icon(Icons.settings_outlined),
           onPressed: () => context.push('/ajustes'),

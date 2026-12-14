@@ -19,6 +19,7 @@ import 'features/music/player/audio_engine.dart';
 import 'features/social/data/now_playing.dart';
 import 'features/social/data/social_providers.dart';
 import 'features/settings/update_sheet.dart';
+import 'shared/glass.dart';
 
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
@@ -82,13 +83,23 @@ class _MusicAppState extends ConsumerState<MusicApp> {
       ..watch(pushSyncProvider);
     final palette = ref.watch(themeControllerProvider);
     final look = ref.watch(appearanceProvider);
+    final glass = GlassTheme(
+      enabled: look.glass,
+      reduceTransparency: look.reduceTransparency,
+    );
     return MaterialApp.router(
       title: 'Music App',
       debugShowCheckedModeBanner: false,
       scaffoldMessengerKey: appMessenger,
-      theme: palette.toTheme(Brightness.light),
-      darkTheme: palette.toTheme(Brightness.dark, pureBlack: look.pureBlack),
+      theme: palette.toTheme(Brightness.light, glass: glass),
+      darkTheme: palette.toTheme(
+        Brightness.dark,
+        pureBlack: look.pureBlack,
+        glass: glass,
+      ),
       themeMode: look.mode,
+      // En Cristal, fondo degradado detrás de todas las pantallas.
+      builder: (context, child) => GlassBackdrop(child: child!),
       routerConfig: ref.watch(routerProvider),
     );
   }

@@ -1,5 +1,5 @@
 import 'dart:math';
-import 'dart:ui' show lerpDouble;
+import 'dart:ui' show ImageFilter, lerpDouble;
 
 import 'package:flutter/physics.dart';
 import 'package:flutter/services.dart';
@@ -7,6 +7,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../../../shared/app_sheet.dart';
+import '../../../shared/glass.dart';
 import '../data/artwork.dart';
 import '../data/download_repository.dart';
 import '../data/music_providers.dart';
@@ -371,87 +372,95 @@ class MiniPlayer extends ConsumerWidget {
             1.0,
           );
 
+    final glass = GlassTheme.of(context).enabled;
+    final body = InkWell(
+      onTap: player.expand,
+      child: Stack(
+        children: [
+          Row(
+            children: [
+              // Espacio donde se dibuja la portada.
+              SizedBox(width: 8 + artSpace + 12),
+              Expanded(
+                child: Column(
+                  mainAxisAlignment: MainAxisAlignment.center,
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      track.title,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: const TextStyle(fontWeight: FontWeight.w700),
+                    ),
+                    Text(
+                      track.artist,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                    ),
+                  ],
+                ),
+              ),
+              IconButton(
+                visualDensity: VisualDensity.compact,
+                tooltip: fav ? 'Quitar de Favoritos' : 'Agregar a Favoritos',
+                icon: Icon(
+                  fav ? Icons.favorite : Icons.favorite_border,
+                  color: fav ? scheme.primary : null,
+                ),
+                onPressed: () =>
+                    ref.read(libraryActionsProvider).toggleFavorite(track),
+              ),
+              IconButton(
+                tooltip: s.isPlaying ? 'Pausar' : 'Reproducir',
+                icon: Icon(
+                  s.isPlaying ? Icons.pause_rounded : Icons.play_arrow_rounded,
+                  size: 32,
+                ),
+                onPressed: player.togglePlay,
+              ),
+              IconButton(
+                visualDensity: VisualDensity.compact,
+                tooltip: 'Siguiente',
+                icon: const Icon(Icons.skip_next_rounded),
+                onPressed: player.next,
+              ),
+              IconButton(
+                visualDensity: VisualDensity.compact,
+                tooltip: 'Cerrar reproductor',
+                icon: const Icon(Icons.close_rounded, size: 20),
+                onPressed: () => closePlayer(ref),
+              ),
+              const SizedBox(width: 2),
+            ],
+          ),
+          Positioned(
+            left: 0,
+            right: 0,
+            bottom: 0,
+            child: LinearProgressIndicator(
+              value: progress,
+              minHeight: 2,
+              backgroundColor: Colors.transparent,
+            ),
+          ),
+        ],
+      ),
+    );
+    // En Cristal es una cápsula de vidrio, igual que la barra de abajo.
+    if (glass) {
+      return GlassSurface(
+        borderRadius: BorderRadius.circular(24),
+        opacity: 0.5,
+        child: Material(type: MaterialType.transparency, child: body),
+      );
+    }
     return Material(
       color: scheme.surfaceContainer.withValues(alpha: 0.98),
       elevation: 6,
       shadowColor: Colors.black38,
       borderRadius: BorderRadius.circular(22),
       clipBehavior: Clip.antiAlias,
-      child: InkWell(
-        onTap: player.expand,
-        child: Stack(
-          children: [
-            Row(
-              children: [
-                // Espacio donde se dibuja la portada.
-                SizedBox(width: 8 + artSpace + 12),
-                Expanded(
-                  child: Column(
-                    mainAxisAlignment: MainAxisAlignment.center,
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Text(
-                        track.title,
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
-                        style: const TextStyle(fontWeight: FontWeight.w700),
-                      ),
-                      Text(
-                        track.artist,
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
-                      ),
-                    ],
-                  ),
-                ),
-                IconButton(
-                  visualDensity: VisualDensity.compact,
-                  tooltip: fav ? 'Quitar de Favoritos' : 'Agregar a Favoritos',
-                  icon: Icon(
-                    fav ? Icons.favorite : Icons.favorite_border,
-                    color: fav ? scheme.primary : null,
-                  ),
-                  onPressed: () =>
-                      ref.read(libraryActionsProvider).toggleFavorite(track),
-                ),
-                IconButton(
-                  tooltip: s.isPlaying ? 'Pausar' : 'Reproducir',
-                  icon: Icon(
-                    s.isPlaying
-                        ? Icons.pause_rounded
-                        : Icons.play_arrow_rounded,
-                    size: 32,
-                  ),
-                  onPressed: player.togglePlay,
-                ),
-                IconButton(
-                  visualDensity: VisualDensity.compact,
-                  tooltip: 'Siguiente',
-                  icon: const Icon(Icons.skip_next_rounded),
-                  onPressed: player.next,
-                ),
-                IconButton(
-                  visualDensity: VisualDensity.compact,
-                  tooltip: 'Cerrar reproductor',
-                  icon: const Icon(Icons.close_rounded, size: 20),
-                  onPressed: () => closePlayer(ref),
-                ),
-                const SizedBox(width: 2),
-              ],
-            ),
-            Positioned(
-              left: 0,
-              right: 0,
-              bottom: 0,
-              child: LinearProgressIndicator(
-                value: progress,
-                minHeight: 2,
-                backgroundColor: Colors.transparent,
-              ),
-            ),
-          ],
-        ),
-      ),
+      child: body,
     );
   }
 }
@@ -505,28 +514,53 @@ class FullPlayer extends ConsumerWidget {
     Widget reveal(double start, Widget child) =>
         _Reveal(animation: this.reveal, start: start, child: child);
 
+    final glassTheme = GlassTheme.of(context);
+    final glass = glassTheme.enabled;
+
+    // Fila de botones de abajo; en Cristal va en una cápsula de vidrio.
+    Widget extras(Widget row) => !glass
+        ? row
+        : Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 24),
+            child: GlassSurface(
+              borderRadius: BorderRadius.circular(30),
+              opacity: 0.35,
+              shadow: false,
+              child: Padding(
+                padding: const EdgeInsets.symmetric(vertical: 2),
+                child: row,
+              ),
+            ),
+          );
+
     return Material(
       child: TweenAnimationBuilder<Color?>(
         tween: ColorTween(end: tint ?? scheme.primary),
         duration: const Duration(milliseconds: 600),
-        builder: (context, color, child) => DecoratedBox(
-          decoration: BoxDecoration(
-            gradient: LinearGradient(
-              begin: Alignment.topCenter,
-              end: Alignment.bottomCenter,
-              colors: [
-                (color ?? scheme.primary).withValues(alpha: 0.45),
-                Color.alphaBlend(
-                  (color ?? scheme.primary).withValues(alpha: 0.12),
-                  scheme.surface,
+        builder: (context, color, child) => glassTheme.blur && art != null
+            ? _BlurredArtBackground(
+                url: art,
+                tint: color ?? scheme.primary,
+                child: child!,
+              )
+            : DecoratedBox(
+                decoration: BoxDecoration(
+                  gradient: LinearGradient(
+                    begin: Alignment.topCenter,
+                    end: Alignment.bottomCenter,
+                    colors: [
+                      (color ?? scheme.primary).withValues(alpha: 0.45),
+                      Color.alphaBlend(
+                        (color ?? scheme.primary).withValues(alpha: 0.12),
+                        scheme.surface,
+                      ),
+                      scheme.surface,
+                    ],
+                    stops: const [0, 0.55, 1],
+                  ),
                 ),
-                scheme.surface,
-              ],
-              stops: const [0, 0.55, 1],
-            ),
-          ),
-          child: child,
-        ),
+                child: child,
+              ),
         child: SafeArea(
           child: Center(
             child: SizedBox(
@@ -537,12 +571,11 @@ class FullPlayer extends ConsumerWidget {
                     height: 56,
                     child: Row(
                       children: [
-                        IconButton(
+                        const SizedBox(width: 6),
+                        GlassIconButton(
                           tooltip: 'Cerrar',
-                          icon: const Icon(
-                            Icons.keyboard_arrow_down_rounded,
-                            size: 32,
-                          ),
+                          iconSize: 30,
+                          icon: const Icon(Icons.keyboard_arrow_down_rounded),
                           onPressed: player.collapse,
                         ),
                         const Expanded(
@@ -552,11 +585,12 @@ class FullPlayer extends ConsumerWidget {
                             style: TextStyle(letterSpacing: 2, fontSize: 13),
                           ),
                         ),
-                        IconButton(
+                        GlassIconButton(
                           tooltip: 'Opciones',
                           icon: const Icon(Icons.more_vert),
                           onPressed: () => showTrackMenu(context, ref, track),
                         ),
+                        const SizedBox(width: 6),
                       ],
                     ),
                   ),
@@ -707,7 +741,8 @@ class FullPlayer extends ConsumerWidget {
                                 icon: const Icon(Icons.skip_previous_rounded),
                                 onPressed: player.previous,
                               ),
-                              IconButton.filled(
+                              _PlayButton(
+                                glass: glass,
                                 tooltip: s.isPlaying ? 'Pausar' : 'Reproducir',
                                 iconSize: 44,
                                 padding: const EdgeInsets.all(16),
@@ -766,46 +801,51 @@ class FullPlayer extends ConsumerWidget {
                           0.65,
                           Padding(
                             padding: const EdgeInsets.only(bottom: 8),
-                            child: Row(
-                              mainAxisAlignment: MainAxisAlignment.spaceEvenly,
-                              children: [
-                                IconButton(
-                                  tooltip: 'Agregar a una lista',
-                                  icon: const Icon(Icons.playlist_add_rounded),
-                                  onPressed: () =>
-                                      showAddToPlaylist(context, ref, track),
-                                ),
-                                if (canDownload)
-                                  _DownloadButton(
-                                    downloaded: downloads.has(track),
-                                    progress: progress,
-                                    onPressed: () {
-                                      final d = ref.read(
-                                        downloadsProvider.notifier,
-                                      );
-                                      downloads.has(track)
-                                          ? d.remove(track)
-                                          : d.download(track);
-                                    },
+                            child: extras(
+                              Row(
+                                mainAxisAlignment:
+                                    MainAxisAlignment.spaceEvenly,
+                                children: [
+                                  IconButton(
+                                    tooltip: 'Agregar a una lista',
+                                    icon: const Icon(
+                                      Icons.playlist_add_rounded,
+                                    ),
+                                    onPressed: () =>
+                                        showAddToPlaylist(context, ref, track),
                                   ),
-                                IconButton(
-                                  tooltip: 'Temporizador de sueño',
-                                  icon: Icon(
-                                    s.hasSleepTimer
-                                        ? Icons.bedtime
-                                        : Icons.bedtime_outlined,
-                                    color: s.hasSleepTimer
-                                        ? scheme.primary
-                                        : null,
+                                  if (canDownload)
+                                    _DownloadButton(
+                                      downloaded: downloads.has(track),
+                                      progress: progress,
+                                      onPressed: () {
+                                        final d = ref.read(
+                                          downloadsProvider.notifier,
+                                        );
+                                        downloads.has(track)
+                                            ? d.remove(track)
+                                            : d.download(track);
+                                      },
+                                    ),
+                                  IconButton(
+                                    tooltip: 'Temporizador de sueño',
+                                    icon: Icon(
+                                      s.hasSleepTimer
+                                          ? Icons.bedtime
+                                          : Icons.bedtime_outlined,
+                                      color: s.hasSleepTimer
+                                          ? scheme.primary
+                                          : null,
+                                    ),
+                                    onPressed: () => showSleepTimer(context),
                                   ),
-                                  onPressed: () => showSleepTimer(context),
-                                ),
-                                IconButton(
-                                  tooltip: 'A continuación',
-                                  icon: const Icon(Icons.queue_music_rounded),
-                                  onPressed: () => showQueue(context),
-                                ),
-                              ],
+                                  IconButton(
+                                    tooltip: 'A continuación',
+                                    icon: const Icon(Icons.queue_music_rounded),
+                                    onPressed: () => showQueue(context),
+                                  ),
+                                ],
+                              ),
                             ),
                           ),
                         ),
@@ -818,6 +858,125 @@ class FullPlayer extends ConsumerWidget {
           ),
         ),
       ),
+    );
+  }
+}
+
+/// Fondo del reproductor en Cristal: la portada muy desenfocada y
+/// agrandada, con un velo para que el texto se lea bien.
+class _BlurredArtBackground extends StatelessWidget {
+  const _BlurredArtBackground({
+    required this.url,
+    required this.tint,
+    required this.child,
+  });
+  final String url;
+  final Color tint;
+  final Widget child;
+
+  @override
+  Widget build(BuildContext context) {
+    final scheme = Theme.of(context).colorScheme;
+    final dark = Theme.of(context).brightness == Brightness.dark;
+    return Stack(
+      fit: StackFit.expand,
+      children: [
+        ColoredBox(color: scheme.surface),
+        // Se dibuja una vez y queda guardado (no se recalcula al animar).
+        RepaintBoundary(
+          child: ImageFiltered(
+            imageFilter: ImageFilter.blur(sigmaX: 40, sigmaY: 40),
+            child: Transform.scale(
+              scale: 1.4,
+              child: AnimatedSwitcher(
+                duration: const Duration(milliseconds: 600),
+                child: Image(
+                  key: ValueKey(url),
+                  image: artworkProvider(url, 120),
+                  fit: BoxFit.cover,
+                  width: double.infinity,
+                  height: double.infinity,
+                  gaplessPlayback: true,
+                  errorBuilder: (_, _, _) => ColoredBox(color: tint),
+                ),
+              ),
+            ),
+          ),
+        ),
+        DecoratedBox(
+          decoration: BoxDecoration(
+            gradient: LinearGradient(
+              begin: Alignment.topCenter,
+              end: Alignment.bottomCenter,
+              colors: [
+                scheme.surface.withValues(alpha: dark ? 0.25 : 0.35),
+                scheme.surface.withValues(alpha: dark ? 0.55 : 0.6),
+                scheme.surface.withValues(alpha: dark ? 0.8 : 0.82),
+              ],
+            ),
+          ),
+        ),
+        child,
+      ],
+    );
+  }
+}
+
+/// Botón grande de reproducir. En Cristal es un círculo de vidrio con un
+/// toque del color de la paleta.
+class _PlayButton extends StatelessWidget {
+  const _PlayButton({
+    required this.glass,
+    required this.tooltip,
+    required this.iconSize,
+    required this.padding,
+    required this.icon,
+    required this.onPressed,
+  });
+  final bool glass;
+  final String tooltip;
+  final double iconSize;
+  final EdgeInsets padding;
+  final Widget icon;
+  final VoidCallback onPressed;
+
+  @override
+  Widget build(BuildContext context) {
+    if (!glass) {
+      return IconButton.filled(
+        tooltip: tooltip,
+        iconSize: iconSize,
+        padding: padding,
+        icon: icon,
+        onPressed: onPressed,
+      );
+    }
+    final scheme = Theme.of(context).colorScheme;
+    return Stack(
+      alignment: Alignment.center,
+      children: [
+        Container(
+          width: 76,
+          height: 76,
+          decoration: BoxDecoration(
+            shape: BoxShape.circle,
+            boxShadow: [
+              BoxShadow(
+                color: scheme.primary.withValues(alpha: 0.45),
+                blurRadius: 24,
+              ),
+            ],
+          ),
+        ),
+        GlassIconButton(
+          tooltip: tooltip,
+          size: 76,
+          iconSize: iconSize,
+          color: scheme.onSurface,
+          icon: icon,
+          onPressed: onPressed,
+        ),
+      ],
     );
   }
 }

@@ -38,6 +38,17 @@ class SettingsScreen extends ConsumerWidget {
         children: [
           SheetAction(
             index: i++,
+            icon: Icons.auto_awesome_outlined,
+            label: 'Estilo',
+            subtitle: !look.glass
+                ? 'Clásico'
+                : look.reduceTransparency
+                ? 'Cristal · Sin transparencia'
+                : 'Cristal',
+            onTap: () => _showStyle(context),
+          ),
+          SheetAction(
+            index: i++,
             icon: Icons.brightness_6_outlined,
             label: 'Apariencia',
             subtitle: look.pureBlack ? '$modeName · Negro puro' : modeName,
@@ -66,6 +77,154 @@ class SettingsScreen extends ConsumerWidget {
               subtitle: version,
               onTap: () => checkForUpdates(context),
             ),
+        ],
+      ),
+    );
+  }
+}
+
+void _showStyle(BuildContext context) => showAppSheet<void>(
+  context: context,
+  builder: (sheet) => Consumer(
+    builder: (context, ref, _) {
+      final look = ref.watch(appearanceProvider);
+      final appearance = ref.read(appearanceProvider.notifier);
+      return Column(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          const SheetHeader(title: 'Estilo', icon: Icons.auto_awesome_outlined),
+          Padding(
+            padding: const EdgeInsets.fromLTRB(16, 0, 16, 8),
+            child: Row(
+              children: [
+                Expanded(
+                  child: _StyleTile(
+                    key: const ValueKey('estilo-clasico'),
+                    label: 'Clásico',
+                    glass: false,
+                    selected: !look.glass,
+                    onTap: () => appearance.setGlass(false),
+                  ),
+                ),
+                const SizedBox(width: 12),
+                Expanded(
+                  child: _StyleTile(
+                    key: const ValueKey('estilo-cristal'),
+                    label: 'Cristal',
+                    glass: true,
+                    selected: look.glass,
+                    onTap: () => appearance.setGlass(true),
+                  ),
+                ),
+              ],
+            ),
+          ),
+          SwitchListTile(
+            contentPadding: const EdgeInsets.symmetric(horizontal: 20),
+            title: const Text('Reducir transparencia'),
+            subtitle: const Text(
+              'Cambia el vidrio por un color sólido. Úsalo si la app va '
+              'lenta en un celular antiguo.',
+            ),
+            value: look.reduceTransparency,
+            onChanged: look.glass ? appearance.setReduceTransparency : null,
+          ),
+          const SizedBox(height: 8),
+        ],
+      );
+    },
+  ),
+);
+
+/// Vista previa de un estilo: una mini pantalla con una tarjeta y una
+/// barra inferior, sólida (Clásico) o de vidrio (Cristal).
+class _StyleTile extends StatelessWidget {
+  const _StyleTile({
+    super.key,
+    required this.label,
+    required this.glass,
+    required this.selected,
+    required this.onTap,
+  });
+
+  final String label;
+  final bool glass;
+  final bool selected;
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    final scheme = Theme.of(context).colorScheme;
+    final rim = Colors.white.withValues(alpha: 0.5);
+    BoxDecoration piece(double radius) => BoxDecoration(
+      borderRadius: BorderRadius.circular(radius),
+      color: glass
+          ? Colors.white.withValues(alpha: 0.22)
+          : scheme.surfaceContainerHighest,
+      border: glass ? Border.all(color: rim) : null,
+    );
+    return InkWell(
+      onTap: onTap,
+      borderRadius: BorderRadius.circular(20),
+      child: Column(
+        children: [
+          AnimatedContainer(
+            duration: const Duration(milliseconds: 200),
+            height: 150,
+            padding: const EdgeInsets.all(10),
+            decoration: BoxDecoration(
+              borderRadius: BorderRadius.circular(20),
+              border: Border.all(
+                color: selected ? scheme.primary : scheme.outlineVariant,
+                width: selected ? 3 : 1,
+              ),
+              color: glass ? null : scheme.surface,
+              gradient: glass
+                  ? LinearGradient(
+                      begin: Alignment.topLeft,
+                      end: Alignment.bottomRight,
+                      colors: [
+                        scheme.primary.withValues(alpha: 0.55),
+                        scheme.surface,
+                        scheme.tertiary.withValues(alpha: 0.45),
+                      ],
+                    )
+                  : null,
+            ),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                Align(
+                  alignment: Alignment.centerRight,
+                  child: Container(
+                    width: 22,
+                    height: 22,
+                    decoration: glass
+                        ? BoxDecoration(
+                            shape: BoxShape.circle,
+                            color: Colors.white.withValues(alpha: 0.22),
+                            border: Border.all(color: rim),
+                          )
+                        : BoxDecoration(
+                            shape: BoxShape.circle,
+                            color: scheme.secondaryContainer,
+                          ),
+                  ),
+                ),
+                const SizedBox(height: 8),
+                Expanded(child: Container(decoration: piece(glass ? 14 : 10))),
+                const SizedBox(height: 8),
+                Container(height: 24, decoration: piece(12)),
+              ],
+            ),
+          ),
+          const SizedBox(height: 6),
+          Text(
+            label,
+            style: TextStyle(
+              fontWeight: selected ? FontWeight.w800 : FontWeight.w500,
+            ),
+          ),
         ],
       ),
     );

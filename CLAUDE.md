@@ -29,11 +29,12 @@ en la web: Data API v3 + `youtube_player_iframe`). UI y textos en español.
 | `core/updater.dart` (150) | `Updater` / `updaterProvider`: revisa GitHub Releases (`build-N`), `newestRelease`, `releaseNotes`, `checkDaily`, `install` (ota_update abre el instalador); `installedVersionProvider` |
 | `core/push.dart` (110) | `pushSyncProvider`: avisos push con Firebase (solo Android; sin `google-services.json` no hace nada): guarda el código del celular en `push_tokens`, abre la ruta del aviso al tocarlo, aviso abajo con la app abierta; `forgetPushToken` (al cerrar sesión) |
 | `core/router.dart` (180) | `routerProvider` (GoRouter): todas las rutas, redirección a login, barra inferior |
-| `core/theme/app_themes.dart` (150) | `AppPalette`, lista de paletas de color, `paletteById()` |
+| `core/theme/app_themes.dart` (230) | `AppPalette` (`toTheme` con `glass`: pantallas transparentes, tarjetas translúcidas, flecha de volver en círculo de vidrio), lista de paletas de color, `paletteById()` |
 | `core/theme/theme_controller.dart` (30) | `themeControllerProvider`: paleta elegida (guardada) |
-| `core/theme/appearance_controller.dart` (49) | `appearanceProvider`: Sistema/Claro/Oscuro + negro puro OLED |
+| `core/theme/appearance_controller.dart` (100) | `appearanceProvider`: Sistema/Claro/Oscuro + negro puro OLED + estilo Cristal (`glass`) y "Reducir transparencia" (se guardan en la cuenta) |
 | `shared/app_shell.dart` (150) | `AppShell` (barra inferior), `ShellDestination` (`wrapIcon` para el globito de no leídos; `opens` = botón que abre otra pantalla en vez de pestaña), `TopActions`, `ComingSoon` |
-| `shared/app_sheet.dart` (310) | `showAppSheet` (ventana flotante centrada, en el navegador raíz: encima de la barra inferior y del mini reproductor), `SheetHeader`, `SheetAction`, `StaggeredIn` (entrada escalonada) |
+| `shared/glass.dart` (330) | Estilo Cristal: `GlassTheme` (extensión del tema), `GlassSurface` (vidrio con desenfoque, borde y reflejo; sólido con Reducir transparencia), `GlassIconButton` (círculo de vidrio; en Clásico, el botón de siempre), `GlassCircle`, `PressScale`, `GlassBackdrop` (fondo degradado de toda la app) |
+| `shared/app_sheet.dart` (330) | `showAppSheet` (ventana flotante centrada, en el navegador raíz: encima de la barra inferior y del mini reproductor), `SheetHeader`, `SheetAction`, `StaggeredIn` (entrada escalonada) |
 
 ### Auth
 | Archivo | Contenido |
@@ -60,7 +61,7 @@ en la web: Data API v3 + `youtube_player_iframe`). UI y textos en español.
 | `features/music/player/audio_engine.dart` (380) | `BackgroundAudio` (audio_service: segundo plano y notificación: anterior · play · siguiente · corazón; vista pequeña con índices 0-2 por EMUI), `AudioEngine` (just_audio, solo audio; archivo local si está descargada) |
 | `features/music/player/youtube_engine.dart` (135) | `YoutubeEngine` (IFrame, web); `UnsupportedEngine` (Windows/Linux) |
 | `features/music/player/player_controller.dart` (370) | `PlaybackState`, `LoopMode`, `PlayerController` / `playerProvider`: cola, aleatorio, repetir, temporizador, `syncFavorite`, `close` (cerrar el mini reproductor, sin aviso) |
-| `features/music/player/player_ui.dart` (1300) | `PlayerHost` (animación abrir/cerrar con resorte y arrastre, portada que viaja; deslizar el mini hacia abajo lo cierra), `_AlbumArt`, `closePlayer`, `MiniPlayer` (con X), `FullPlayer` (se acomoda al alto de la pantalla), `showQueue`, `showSleepTimer` (`_SleepTimerSheet`, pastillas y anillo) |
+| `features/music/player/player_ui.dart` (1300) | `PlayerHost` (animación abrir/cerrar con resorte y arrastre, portada que viaja; deslizar el mini hacia abajo lo cierra), `_AlbumArt`, `closePlayer`, `MiniPlayer` (con X; cápsula de vidrio en Cristal), `FullPlayer` (se acomoda al alto de la pantalla; en Cristal: portada desenfocada de fondo `_BlurredArtBackground`, `_PlayButton` de vidrio), `showQueue`, `showSleepTimer` (`_SleepTimerSheet`, pastillas y anillo) |
 
 ### Música: pantallas
 | Archivo | Contenido |
@@ -90,7 +91,7 @@ en la web: Data API v3 + `youtube_player_iframe`). UI y textos en español.
 ### Ajustes
 | Archivo | Contenido |
 |---|---|
-| `features/settings/settings_screen.dart` (270) | `SettingsScreen`: botones Apariencia, Color, Cuenta y Buscar actualizaciones; cada uno abre una ventana centrada (`showAppSheet`); `_PaletteTile` |
+| `features/settings/settings_screen.dart` (450) | `SettingsScreen`: botones Estilo (Clásico/Cristal, `_StyleTile`), Apariencia, Color, Cuenta y Buscar actualizaciones; cada uno abre una ventana centrada (`showAppSheet`); `_PaletteTile` |
 | `features/settings/update_sheet.dart` (230) | `checkForUpdates` (ventana con versión nueva, notas, descarga con progreso), `checkForUpdatesDaily` (aviso al abrir la app, 1 vez al día) |
 
 ## Rutas (`core/router.dart`)

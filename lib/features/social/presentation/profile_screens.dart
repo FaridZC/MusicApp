@@ -14,6 +14,7 @@ import '../data/social_models.dart';
 import '../data/social_providers.dart';
 import 'avatar_crop.dart';
 import 'social_widgets.dart';
+import '../../../shared/glass.dart';
 
 /// Tu perfil (pestaña Perfil).
 class ProfileScreen extends ConsumerWidget {
@@ -26,7 +27,7 @@ class ProfileScreen extends ConsumerWidget {
       appBar: AppBar(
         title: const Text('Perfil'),
         actions: [
-          IconButton(
+          GlassIconButton(
             tooltip: 'Buscar personas',
             icon: const Icon(Icons.person_search_outlined),
             onPressed: () => context.push('/social/buscar'),
@@ -597,7 +598,7 @@ class SharedPlaylistScreen extends ConsumerWidget {
         title: Text(name),
         actions: [
           if (tracks.value case final List<Track> list when list.isNotEmpty)
-            IconButton(
+            GlassIconButton(
               tooltip: 'Reproducir',
               icon: const Icon(Icons.play_arrow_rounded),
               onPressed: () => player.playTracks(list),
