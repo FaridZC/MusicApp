@@ -40,7 +40,12 @@ const _socialTabs = [
     'Mensajes',
     wrapIcon: _unread,
   ),
-  ShellDestination(Icons.add_box_outlined, Icons.add_box, 'Crear'),
+  ShellDestination(
+    Icons.add_box_outlined,
+    Icons.add_box,
+    'Crear',
+    opens: '/crear',
+  ),
   ShellDestination(Icons.person_outline, Icons.person, 'Perfil'),
 ];
 
@@ -54,12 +59,7 @@ StatefulShellBranch _branch(String path, Widget child) =>
 bool _hasNavBar(String path) =>
     path == '/musica' ||
     path.startsWith('/musica/') ||
-    const {
-      '/social',
-      '/social/mensajes',
-      '/social/crear',
-      '/social/perfil',
-    }.contains(path);
+    const {'/social', '/social/mensajes', '/social/perfil'}.contains(path);
 
 final routerProvider = Provider<GoRouter>((ref) {
   final authRefresh = AppConfig.hasSupabase
@@ -83,6 +83,31 @@ final routerProvider = Provider<GoRouter>((ref) {
     },
     routes: [
       _page('/login', const LoginScreen()),
+      // Editor de historias y publicaciones: pantalla completa, sin la
+      // barra inferior ni el mini reproductor (la música sigue sonando).
+      GoRoute(
+        path: '/crear',
+        pageBuilder: (_, state) => CustomTransitionPage(
+          key: state.pageKey,
+          fullscreenDialog: true,
+          transitionDuration: const Duration(milliseconds: 320),
+          reverseTransitionDuration: const Duration(milliseconds: 260),
+          transitionsBuilder: (_, animation, _, child) => SlideTransition(
+            position: Tween(begin: const Offset(0, 1), end: Offset.zero)
+                .animate(
+                  CurvedAnimation(
+                    parent: animation,
+                    curve: Curves.easeOutCubic,
+                    reverseCurve: Curves.easeInCubic,
+                  ),
+                ),
+            child: child,
+          ),
+          child: CreatePostScreen(
+            startWithStory: state.uri.queryParameters['tipo'] == 'historia',
+          ),
+        ),
+      ),
       ShellRoute(
         builder: (context, state, child) =>
             PlayerHost(hasNavBar: _hasNavBar(state.uri.path), child: child),
@@ -178,18 +203,6 @@ final routerProvider = Provider<GoRouter>((ref) {
             branches: [
               _branch('/social', const SocialHomeScreen()),
               _branch('/social/mensajes', const MessagesScreen()),
-              StatefulShellBranch(
-                routes: [
-                  GoRoute(
-                    path: '/social/crear',
-                    builder: (_, state) => CreatePostScreen(
-                      key: ValueKey(state.uri.queryParameters['tipo']),
-                      startWithStory:
-                          state.uri.queryParameters['tipo'] == 'historia',
-                    ),
-                  ),
-                ],
-              ),
               _branch('/social/perfil', const ProfileScreen()),
             ],
           ),

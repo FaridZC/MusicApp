@@ -609,6 +609,13 @@ class _ChatScreenState extends ConsumerState<ChatScreen> {
     );
   }
 
+  void _openInfo() => Navigator.of(context, rootNavigator: true).push(
+    MaterialPageRoute<void>(
+      builder: (_) =>
+          ChatInfoScreen(conversationId: _conv, other: widget.other),
+    ),
+  );
+
   // ───────── Vista ─────────
 
   @override
@@ -646,7 +653,7 @@ class _ChatScreenState extends ConsumerState<ChatScreen> {
         title: other == null
             ? const Text('Chat')
             : InkWell(
-                onTap: () => context.push('/social/u/${other.id}'),
+                onTap: _openInfo,
                 child: Row(
                   children: [
                     UserAvatar(other, radius: 18),
@@ -668,18 +675,13 @@ class _ChatScreenState extends ConsumerState<ChatScreen> {
                 ),
               ),
         actions: [
-          if (rt != null)
-            IconButton(
-              tooltip: 'Escuchar juntos',
-              icon: Icon(
-                _hosting || _following
-                    ? Icons.headphones
-                    : Icons.headphones_outlined,
-              ),
-              onPressed: _hosting || _following
-                  ? _stopListening
-                  : _startListening,
-            ),
+          // "Escuchar juntos" ya está en el botón +; aquí va la info del
+          // chat (fotos, audios y archivos enviados), como en WhatsApp.
+          IconButton(
+            tooltip: 'Info del chat',
+            icon: const Icon(Icons.more_vert),
+            onPressed: _openInfo,
+          ),
         ],
       ),
       body: SocialGuard(
@@ -1655,4 +1657,222 @@ String chatTime(DateTime t) {
   if (diff == 0) return hm;
   if (diff == 1) return 'Ayer $hm';
   return '${local.day}/${local.month} $hm';
+}
+
+/// Lo enviado en un chat que se puede volver a ver: fotos, notas de voz y
+/// archivos (sin lo eliminado ni lo vencido), del más nuevo al más viejo.
+({List<Message> photos, List<Message> voices, List<Message> files}) chatMedia(
+  List<Message> messages,
+) {
+  final visible = [
+    for (final m in messages.reversed)
+      if (!m.deleted && !m.expired && m.mediaPath != null) m,
+  ];
+  return (
+    photos: [
+      for (final m in visible)
+        if (m.kind == MessageKind.image) m,
+    ],
+    voices: [
+      for (final m in visible)
+        if (m.kind == MessageKind.voice) m,
+    ],
+    files: [
+      for (final m in visible)
+        if (m.kind == MessageKind.file) m,
+    ],
+  );
+}
+
+/// "Info del chat": la otra persona y lo que se enviaron.
+class ChatInfoScreen extends ConsumerWidget {
+  const ChatInfoScreen({super.key, required this.conversationId, this.other});
+  final String conversationId;
+  final Profile? other;
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final messages =
+        ref.watch(messagesProvider(conversationId)).value ?? const <Message>[];
+    final media = chatMedia(messages);
+    final myId = ref.watch(socialRepositoryProvider)?.myId;
+    final scheme = Theme.of(context).colorScheme;
+    final text = Theme.of(context).textTheme;
+    final other = this.other;
+
+    Widget empty(IconData icon, String label) =>
+        EmptyState(icon: icon, text: label);
+
+    Widget dated(Message m, Widget child) => Padding(
+      padding: const EdgeInsets.fromLTRB(16, 6, 16, 6),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Text(
+            '${m.senderId == myId ? 'Tú' : (other?.name ?? 'Contacto')} · '
+            '${chatTime(m.createdAt)}',
+            style: text.bodySmall?.copyWith(color: scheme.onSurfaceVariant),
+          ),
+          const SizedBox(height: 4),
+          Container(
+            padding: const EdgeInsets.all(12),
+            decoration: BoxDecoration(
+              color: scheme.surfaceContainerHigh,
+              borderRadius: BorderRadius.circular(16),
+            ),
+            child: child,
+          ),
+        ],
+      ),
+    );
+
+    return DefaultTabController(
+      length: 3,
+      child: Scaffold(
+        appBar: AppBar(title: const Text('Info del chat')),
+        body: NestedScrollView(
+          headerSliverBuilder: (context, _) => [
+            if (other != null)
+              SliverToBoxAdapter(
+                child: Padding(
+                  padding: const EdgeInsets.fromLTRB(16, 8, 16, 16),
+                  child: Column(
+                    children: [
+                      UserAvatar(other, radius: 48),
+                      const SizedBox(height: 12),
+                      Text(
+                        other.name,
+                        style: text.titleLarge?.copyWith(
+                          fontWeight: FontWeight.w800,
+                        ),
+                      ),
+                      Text(
+                        '@${other.username}',
+                        style: text.bodyMedium?.copyWith(
+                          color: scheme.onSurfaceVariant,
+                        ),
+                      ),
+                      const SizedBox(height: 12),
+                      FilledButton.tonalIcon(
+                        icon: const Icon(Icons.person_outline),
+                        label: const Text('Ver perfil'),
+                        onPressed: () {
+                          Navigator.of(context).pop();
+                          GoRouter.of(context).push('/social/u/${other.id}');
+                        },
+                      ),
+                    ],
+                  ),
+                ),
+              ),
+            SliverPersistentHeader(
+              pinned: true,
+              delegate: _TabsHeader(
+                TabBar(
+                  tabs: [
+                    Tab(text: 'Fotos (${media.photos.length})'),
+                    Tab(text: 'Audios (${media.voices.length})'),
+                    Tab(text: 'Archivos (${media.files.length})'),
+                  ],
+                ),
+                scheme.surface,
+              ),
+            ),
+          ],
+          body: TabBarView(
+            children: [
+              media.photos.isEmpty
+                  ? empty(Icons.photo_outlined, 'Aún no se enviaron fotos.')
+                  : GridView.builder(
+                      padding: const EdgeInsets.all(2),
+                      gridDelegate:
+                          const SliverGridDelegateWithFixedCrossAxisCount(
+                            crossAxisCount: 3,
+                            mainAxisSpacing: 2,
+                            crossAxisSpacing: 2,
+                          ),
+                      itemCount: media.photos.length,
+                      itemBuilder: (_, i) =>
+                          _ChatThumb(path: media.photos[i].mediaPath!),
+                    ),
+              media.voices.isEmpty
+                  ? empty(Icons.mic_none, 'Aún no hay notas de voz.')
+                  : ListView(
+                      padding: const EdgeInsets.symmetric(vertical: 8),
+                      children: [
+                        for (final m in media.voices)
+                          dated(
+                            m,
+                            _VoiceNote(message: m, color: scheme.onSurface),
+                          ),
+                      ],
+                    ),
+              media.files.isEmpty
+                  ? empty(
+                      Icons.insert_drive_file_outlined,
+                      'Aún no se enviaron archivos.',
+                    )
+                  : ListView(
+                      padding: const EdgeInsets.symmetric(vertical: 8),
+                      children: [
+                        for (final m in media.files)
+                          dated(
+                            m,
+                            _FileCard(message: m, color: scheme.onSurface),
+                          ),
+                      ],
+                    ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+class _TabsHeader extends SliverPersistentHeaderDelegate {
+  _TabsHeader(this.tabs, this.color);
+  final TabBar tabs;
+  final Color color;
+
+  @override
+  double get minExtent => tabs.preferredSize.height;
+  @override
+  double get maxExtent => tabs.preferredSize.height;
+
+  @override
+  Widget build(BuildContext context, double shrinkOffset, bool overlaps) =>
+      ColoredBox(color: color, child: tabs);
+
+  @override
+  bool shouldRebuild(_TabsHeader old) => old.color != color;
+}
+
+/// Miniatura cuadrada de una foto del chat; al tocarla se ve en grande.
+class _ChatThumb extends ConsumerWidget {
+  const _ChatThumb({required this.path});
+  final String path;
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final scheme = Theme.of(context).colorScheme;
+    final url = ref.watch(_chatUrlProvider(path)).value;
+    if (url == null) return ColoredBox(color: scheme.surfaceContainerHigh);
+    return GestureDetector(
+      onTap: () => Navigator.of(context).push(
+        MaterialPageRoute<void>(
+          builder: (_) => _ImageViewer(url: url, cacheKey: path),
+        ),
+      ),
+      child: Hero(
+        tag: path,
+        child: CachedNetworkImage(
+          imageUrl: url,
+          cacheKey: path,
+          fit: BoxFit.cover,
+          placeholder: (_, _) => ColoredBox(color: scheme.surfaceContainerHigh),
+        ),
+      ),
+    );
+  }
 }

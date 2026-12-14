@@ -185,7 +185,7 @@ class _StoriesRow extends ConsumerWidget {
             ring: mine != null,
             onTap: () => mine != null
                 ? context.push('/historias/0')
-                : context.go('/social/crear?tipo=historia'),
+                : context.push('/crear?tipo=historia'),
             badge: mine == null
                 ? CircleAvatar(
                     radius: 11,

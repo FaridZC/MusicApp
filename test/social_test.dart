@@ -8,6 +8,7 @@ import 'package:music_app/features/music/player/player_controller.dart';
 import 'package:music_app/features/social/data/social_models.dart';
 import 'package:music_app/features/social/data/social_providers.dart';
 import 'package:music_app/features/social/data/social_repository.dart';
+import 'package:music_app/features/social/presentation/messages_screens.dart';
 import 'package:music_app/main.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
@@ -150,7 +151,7 @@ void main() {
   });
 
   testWidgets('crear una historia con canción y abrirla', (tester) async {
-    final c = await start(tester, at: '/social/crear?tipo=historia');
+    final c = await start(tester, at: '/crear?tipo=historia');
 
     Future<void> reveal(String text) => tester.scrollUntilVisible(
       find.text(text),
@@ -208,6 +209,109 @@ void main() {
     await tester.tap(find.text('hola!'));
     await tester.pumpAndSettle();
     expect(social.reactionsList.single.emoji, '❤️');
+  });
+
+  testWidgets('el ⋮ del chat muestra los archivos enviados', (tester) async {
+    social.messagesByConv['c-sis'] = [
+      Message(
+        id: 'a',
+        senderId: 'sis',
+        createdAt: DateTime.now(),
+        body: 'hola',
+      ),
+      Message(
+        id: 'b',
+        senderId: 'me',
+        createdAt: DateTime.now(),
+        kind: MessageKind.file,
+        mediaPath: 'c-sis/tarea.pdf',
+        fileName: 'tarea.pdf',
+        fileSize: 2048,
+      ),
+    ];
+    await start(tester, at: '/social/u/sis');
+    await tester.tap(find.text('Mensaje'));
+    await tester.pumpAndSettle();
+    expect(find.byTooltip('Escuchar juntos'), findsNothing);
+
+    await tester.tap(find.byTooltip('Info del chat'));
+    await tester.pumpAndSettle();
+    expect(find.text('@hermana'), findsOneWidget);
+    expect(find.text('Fotos (0)'), findsOneWidget);
+    await tester.tap(find.text('Archivos (1)'));
+    await tester.pumpAndSettle();
+    expect(find.text('tarea.pdf'), findsOneWidget);
+  });
+
+  test('multimedia del chat: sin lo eliminado ni lo vencido', () {
+    final old = DateTime.now().subtract(const Duration(days: 40));
+    final media = chatMedia([
+      Message(
+        id: '1',
+        senderId: 'me',
+        createdAt: DateTime.now(),
+        kind: MessageKind.image,
+        mediaPath: 'a.jpg',
+      ),
+      Message(
+        id: '2',
+        senderId: 'me',
+        createdAt: old,
+        kind: MessageKind.image,
+        mediaPath: 'b.jpg',
+      ),
+      Message(
+        id: '3',
+        senderId: 'me',
+        createdAt: DateTime.now(),
+        kind: MessageKind.voice,
+        mediaPath: 'c.m4a',
+        deleted: true,
+      ),
+    ]);
+    expect([for (final m in media.photos) m.id], ['1']);
+    expect(media.voices, isEmpty);
+  });
+
+  testWidgets('Crear abre el editor a pantalla completa, sin barra', (
+    tester,
+  ) async {
+    await start(tester);
+    await tester.tap(find.text('Crear'));
+    await tester.pumpAndSettle();
+    expect(find.text('Nueva publicación'), findsOneWidget);
+    expect(find.byType(NavigationBar), findsNothing);
+
+    await tester.tap(find.byTooltip('Cerrar'));
+    await tester.pumpAndSettle();
+    expect(find.byType(NavigationBar), findsOneWidget);
+    expect(find.text('Tu historia'), findsOneWidget);
+  });
+
+  testWidgets('"Escuchando ahora" en el perfil y se avisa al reproducir', (
+    tester,
+  ) async {
+    social.nowPlayingOf['sis'] = song;
+    final c = await start(tester, at: '/social/u/sis');
+    expect(find.text('Escuchando ahora'), findsOneWidget);
+    expect(find.text('Canción luciernagas · Milo J'), findsOneWidget);
+
+    await c.read(playerProvider.notifier).playTracks([song]);
+    await tester.pump(const Duration(seconds: 4));
+    expect(social.nowPlayingOf['me'], song);
+  });
+
+  test('"Escuchando ahora" caduca si no se actualiza', () {
+    final now = DateTime.utc(2026, 12, 14, 12);
+    final row = {
+      'now_playing': song.toJson(),
+      'now_playing_at': now
+          .subtract(const Duration(minutes: 5))
+          .toIso8601String(),
+    };
+    expect(nowPlayingFrom(row, now), song);
+    expect(nowPlayingFrom(row, now.add(const Duration(minutes: 20))), isNull);
+    expect(nowPlayingFrom({'now_playing': null}, now), isNull);
   });
 
   testWidgets('ver seguidores desde el perfil y la marca "Te sigue"', (

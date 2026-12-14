@@ -7,6 +7,7 @@ class ShellDestination {
     this.selectedIcon,
     this.label, {
     this.wrapIcon,
+    this.opens,
   });
   final IconData icon;
   final IconData selectedIcon;
@@ -14,6 +15,10 @@ class ShellDestination {
 
   /// Para agregar algo al ícono (p. ej. el globito de no leídos).
   final Widget Function(Widget icon)? wrapIcon;
+
+  /// Si no es una pestaña sino un botón que abre otra pantalla encima
+  /// (p. ej. "Crear" abre el editor a pantalla completa).
+  final String? opens;
 }
 
 /// Marco de cada sección (Música o Social): contenido + barra inferior
@@ -30,6 +35,20 @@ class AppShell extends StatelessWidget {
   final StatefulNavigationShell navigationShell;
   final List<ShellDestination> destinations;
   final Widget? overlay;
+
+  /// Los botones que abren otra pantalla no cuentan como pestaña.
+  int _branchOf(int destination) =>
+      destinations.take(destination).where((d) => d.opens == null).length;
+
+  int _destinationOf(int branch) {
+    var seen = 0;
+    for (var i = 0; i < destinations.length; i++) {
+      if (destinations[i].opens != null) continue;
+      if (seen == branch) return i;
+      seen++;
+    }
+    return 0;
+  }
 
   @override
   Widget build(BuildContext context) {
@@ -50,11 +69,19 @@ class AppShell extends StatelessWidget {
                 backgroundColor: scheme.surfaceContainer.withValues(
                   alpha: 0.95,
                 ),
-                selectedIndex: navigationShell.currentIndex,
-                onDestinationSelected: (i) => navigationShell.goBranch(
-                  i,
-                  initialLocation: i == navigationShell.currentIndex,
-                ),
+                selectedIndex: _destinationOf(navigationShell.currentIndex),
+                onDestinationSelected: (i) {
+                  final opens = destinations[i].opens;
+                  if (opens != null) {
+                    context.push(opens);
+                    return;
+                  }
+                  final branch = _branchOf(i);
+                  navigationShell.goBranch(
+                    branch,
+                    initialLocation: branch == navigationShell.currentIndex,
+                  );
+                },
                 destinations: [
                   for (final d in destinations)
                     NavigationDestination(
