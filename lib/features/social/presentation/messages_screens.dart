@@ -21,6 +21,7 @@ import '../../music/data/music_source.dart';
 import '../../music/player/player_controller.dart';
 import '../../music/presentation/music_widgets.dart';
 import '../data/chat_realtime.dart';
+import '../data/notifications.dart';
 import '../data/social_models.dart';
 import '../data/social_providers.dart';
 import 'social_widgets.dart';
@@ -163,6 +164,17 @@ class _ChatScreenState extends ConsumerState<ChatScreen> {
   Timer? _readLater;
 
   String get _conv => widget.conversationId;
+
+  /// La otra persona. Si el chat se abrió desde un aviso, se busca en la
+  /// lista de chats.
+  Profile? get _other =>
+      widget.other ??
+      ref
+          .read(conversationsProvider)
+          .value
+          ?.where((c) => c.id == _conv)
+          .firstOrNull
+          ?.other;
   ChatRealtime? get _rt => ref.read(chatRealtimeProvider(_conv));
 
   @override
@@ -611,8 +623,7 @@ class _ChatScreenState extends ConsumerState<ChatScreen> {
 
   void _openInfo() => Navigator.of(context, rootNavigator: true).push(
     MaterialPageRoute<void>(
-      builder: (_) =>
-          ChatInfoScreen(conversationId: _conv, other: widget.other),
+      builder: (_) => ChatInfoScreen(conversationId: _conv, other: _other),
     ),
   );
 
@@ -625,7 +636,8 @@ class _ChatScreenState extends ConsumerState<ChatScreen> {
     final reactions = ref.watch(reactionsProvider(_conv)).value ?? const {};
     final otherReadAt = ref.watch(otherReadAtProvider(_conv)).value;
     final rt = ref.watch(chatRealtimeProvider(_conv));
-    final other = widget.other;
+    if (widget.other == null) ref.watch(conversationsProvider);
+    final other = _other;
     final scheme = Theme.of(context).colorScheme;
 
     // Al llegar mensajes nuevos de la otra persona, se marcan como leídos.
@@ -1757,14 +1769,34 @@ class ChatInfoScreen extends ConsumerWidget {
                         icon: const Icon(Icons.person_outline),
                         label: const Text('Ver perfil'),
                         onPressed: () {
+                          final router = GoRouter.of(context);
                           Navigator.of(context).pop();
-                          GoRouter.of(context).push('/social/u/${other.id}');
+                          router.push('/social/u/${other.id}');
                         },
                       ),
                     ],
                   ),
                 ),
               ),
+            SliverToBoxAdapter(
+              child: SwitchListTile(
+                secondary: const Icon(Icons.notifications_off_outlined),
+                title: const Text('Silenciar chat'),
+                subtitle: const Text('No te llegan avisos de este chat.'),
+                value:
+                    ref.watch(chatMutedProvider(conversationId)).value ?? false,
+                onChanged: (v) async {
+                  try {
+                    await ref
+                        .read(socialRepositoryProvider)
+                        ?.setChatMuted(conversationId, v);
+                  } catch (e) {
+                    showAppMessage('No se pudo cambiar: ${friendlyError(e)}');
+                  }
+                  ref.invalidate(chatMutedProvider(conversationId));
+                },
+              ),
+            ),
             SliverPersistentHeader(
               pinned: true,
               delegate: _TabsHeader(

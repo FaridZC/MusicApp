@@ -10,6 +10,7 @@ import '../features/music/player/player_ui.dart';
 import '../features/music/presentation/music_screens.dart';
 import '../features/settings/settings_screen.dart';
 import '../features/social/data/social_models.dart';
+import '../features/social/presentation/activity_screen.dart';
 import '../features/social/presentation/create_screen.dart';
 import '../features/social/presentation/messages_screens.dart';
 import '../features/social/presentation/profile_screens.dart';
@@ -114,6 +115,7 @@ final routerProvider = Provider<GoRouter>((ref) {
         routes: [
           _page('/ajustes', const SettingsScreen()),
           _page('/social/buscar', const PeopleSearchScreen()),
+          _page('/social/actividad', const ActivityScreen()),
           _page('/social/perfil/editar', const EditProfileScreen()),
           GoRoute(
             path: '/social/u/:id',

@@ -327,3 +327,46 @@ class Suggestion {
   final Track track;
   final String reason;
 }
+
+/// Un aviso de la Actividad: alguien te siguió, le gustó o comentó tu
+/// publicación (los de chat solo van como push).
+class AppNotification {
+  const AppNotification({
+    required this.id,
+    required this.kind,
+    required this.actor,
+    required this.createdAt,
+    this.postId,
+    this.conversationId,
+    this.body,
+    this.read = false,
+  });
+  final String id;
+  final String kind;
+  final Profile actor;
+  final DateTime createdAt;
+  final String? postId;
+  final String? conversationId;
+  final String? body;
+  final bool read;
+
+  factory AppNotification.fromJson(Map<String, dynamic> j) => AppNotification(
+    id: j['id'] as String,
+    kind: j['kind'] as String,
+    actor: Profile.fromJson(j['actor'] as Map<String, dynamic>),
+    createdAt: DateTime.parse(j['created_at'] as String),
+    postId: j['post_id'] as String?,
+    conversationId: j['conversation_id'] as String?,
+    body: j['body'] as String?,
+    read: j['read_at'] != null,
+  );
+}
+
+/// Qué avisos push quiere recibir la persona.
+const pushKinds = {
+  'follow': 'Nuevos seguidores',
+  'message': 'Mensajes',
+  'like': 'Me gusta',
+  'comment': 'Comentarios',
+  'listen': 'Invitaciones a Escuchar juntos',
+};

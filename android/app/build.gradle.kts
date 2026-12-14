@@ -6,6 +6,12 @@ plugins {
     id("dev.flutter.flutter-gradle-plugin")
 }
 
+// Notificaciones push: sin google-services.json la app compila igual, solo
+// que sin avisos de Firebase.
+if (file("google-services.json").exists()) {
+    apply(plugin = "com.google.gms.google-services")
+}
+
 // Firma fija: GitHub Actions crea `android/key.properties` con los secretos
 // ANDROID_KEYSTORE_BASE64 y ANDROID_KEYSTORE_PASSWORD. Con la misma firma,
 // cada APK nuevo se instala encima del anterior (sin desinstalar).

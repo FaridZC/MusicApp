@@ -8,6 +8,7 @@ import '../../../shared/app_sheet.dart';
 import '../../../shared/app_shell.dart';
 import '../data/social_models.dart';
 import '../data/social_providers.dart';
+import 'activity_screen.dart';
 import 'social_widgets.dart';
 
 const _bottomSpace = EdgeInsets.only(bottom: 180);
@@ -21,6 +22,7 @@ class SocialHomeScreen extends ConsumerWidget {
       appBar: AppBar(
         title: const Text('Social'),
         actions: [
+          const ActivityButton(),
           IconButton(
             tooltip: 'Buscar personas',
             icon: const Icon(Icons.person_search_outlined),

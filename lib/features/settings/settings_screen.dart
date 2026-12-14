@@ -9,7 +9,11 @@ import '../../core/theme/app_themes.dart';
 import '../../core/theme/appearance_controller.dart';
 import '../../core/theme/theme_controller.dart';
 import '../auth/auth_providers.dart';
+import '../../core/push.dart';
+import '../social/data/notifications.dart';
 import '../social/data/now_playing.dart';
+import '../social/data/social_models.dart';
+import '../social/data/social_providers.dart';
 
 class SettingsScreen extends ConsumerWidget {
   const SettingsScreen({super.key});
@@ -46,12 +50,12 @@ class SettingsScreen extends ConsumerWidget {
             subtitle: palette.name,
             onTap: () => _showColors(context),
           ),
-          if (user != null)
+          if (user != null || ref.watch(socialRepositoryProvider) != null)
             SheetAction(
               index: i++,
               icon: Icons.person_outline,
               label: 'Cuenta',
-              subtitle: user.email,
+              subtitle: user?.email,
               onTap: () => _showAccount(context),
             ),
           if (updatesSupported)
@@ -157,7 +161,9 @@ void _showAccount(BuildContext context) => showAppSheet<void>(
   context: context,
   builder: (sheet) => Consumer(
     builder: (context, ref, _) {
-      final user = ref.watch(currentUserProvider);
+      final user = AppConfig.hasSupabase
+          ? ref.watch(currentUserProvider)
+          : null;
       return Column(
         mainAxisSize: MainAxisSize.min,
         children: [
@@ -177,11 +183,22 @@ void _showAccount(BuildContext context) => showAppSheet<void>(
             onChanged: ref.read(shareNowPlayingProvider.notifier).set,
           ),
           SheetAction(
-            icon: Icons.logout,
-            label: 'Cerrar sesión',
+            icon: Icons.notifications_outlined,
+            label: 'Notificaciones',
+            subtitle: 'Elige qué avisos te llegan al celular',
             onTap: () {
               Navigator.of(sheet).pop();
-              ref.read(supabaseProvider).auth.signOut();
+              _showNotifications(context);
+            },
+          ),
+          SheetAction(
+            icon: Icons.logout,
+            label: 'Cerrar sesión',
+            onTap: () async {
+              Navigator.of(sheet).pop();
+              // Este celular deja de recibir avisos de esta cuenta.
+              await forgetPushToken(ref.read(socialRepositoryProvider));
+              await ref.read(supabaseProvider).auth.signOut();
             },
           ),
           const SizedBox(height: 8),
@@ -255,3 +272,42 @@ class _PaletteTile extends StatelessWidget {
     );
   }
 }
+
+void _showNotifications(BuildContext context) => showAppSheet<void>(
+  context: context,
+  builder: (sheet) => Consumer(
+    builder: (context, ref, _) {
+      final prefs = ref.watch(pushPrefsProvider).value;
+      return Column(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          const SheetHeader(
+            title: 'Notificaciones',
+            icon: Icons.notifications_outlined,
+          ),
+          if (prefs == null)
+            const Padding(
+              padding: EdgeInsets.all(24),
+              child: CircularProgressIndicator(),
+            )
+          else
+            for (final MapEntry(key: kind, value: label) in pushKinds.entries)
+              SwitchListTile(
+                contentPadding: const EdgeInsets.symmetric(horizontal: 20),
+                title: Text(label),
+                value: prefs[kind] ?? true,
+                onChanged: (on) async {
+                  try {
+                    await ref
+                        .read(socialRepositoryProvider)
+                        ?.setPushPref(kind, on);
+                  } catch (_) {}
+                  ref.invalidate(pushPrefsProvider);
+                },
+              ),
+          const SizedBox(height: 8),
+        ],
+      );
+    },
+  ),
+);

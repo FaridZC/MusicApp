@@ -318,6 +318,37 @@ class FakeSocialRepository implements SocialRepository {
   @override
   Future<Track?> nowPlaying(String userId) async => nowPlayingOf[userId];
 
+  final pushTokens = <String>{};
+  @override
+  Future<void> savePushToken(String token) async => pushTokens.add(token);
+  @override
+  Future<void> deletePushToken(String token) async => pushTokens.remove(token);
+
+  final activity = <AppNotification>[];
+  @override
+  Future<List<AppNotification>> notifications() async => List.of(activity);
+  @override
+  Future<int> unreadNotifications() async =>
+      activity.where((n) => !n.read).length;
+  bool activityRead = false;
+  @override
+  Future<void> markNotificationsRead() async => activityRead = true;
+
+  final prefs = {for (final k in pushKinds.keys) k: true};
+  @override
+  Future<Map<String, bool>> pushPrefs() async => Map.of(prefs);
+  @override
+  Future<void> setPushPref(String kind, bool on) async => prefs[kind] = on;
+
+  final mutedChats = <String>{};
+  @override
+  Future<bool> isChatMuted(String conversationId) async =>
+      mutedChats.contains(conversationId);
+  @override
+  Future<void> setChatMuted(String conversationId, bool muted) async => muted
+      ? mutedChats.add(conversationId)
+      : mutedChats.remove(conversationId);
+
   int lastSeenTouches = 0;
   @override
   Future<void> touchLastSeen() async => lastSeenTouches++;

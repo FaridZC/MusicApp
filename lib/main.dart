@@ -9,6 +9,7 @@ import 'core/account_sync.dart';
 import 'core/config.dart';
 import 'core/crash_report.dart';
 import 'core/messenger.dart';
+import 'core/push.dart';
 import 'core/router.dart';
 import 'core/updater.dart';
 import 'core/theme/appearance_controller.dart';
@@ -77,7 +78,8 @@ class _MusicAppState extends ConsumerState<MusicApp> {
   Widget build(BuildContext context) {
     ref
       ..watch(accountSyncProvider)
-      ..watch(nowPlayingSyncProvider);
+      ..watch(nowPlayingSyncProvider)
+      ..watch(pushSyncProvider);
     final palette = ref.watch(themeControllerProvider);
     final look = ref.watch(appearanceProvider);
     return MaterialApp.router(

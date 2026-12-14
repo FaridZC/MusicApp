@@ -58,6 +58,13 @@
         <meta-data
             android:name="flutterEmbedding"
             android:value="2" />
+        <!-- Avisos push (Firebase): ícono y canal por defecto. -->
+        <meta-data
+            android:name="com.google.firebase.messaging.default_notification_icon"
+            android:resource="@drawable/ic_stat_music" />
+        <meta-data
+            android:name="com.google.firebase.messaging.default_notification_channel_id"
+            android:value="actividad" />
         <!-- "Buscar actualizaciones" (ota_update): entrega el APK al instalador. -->
         <provider
             android:name="sk.fourq.otaupdate.OtaUpdateFileProvider"
