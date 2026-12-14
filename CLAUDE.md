@@ -27,6 +27,7 @@ en la web: Data API v3 + `youtube_player_iframe`). UI y textos en español.
 | `core/messenger.dart` (25) | `appMessenger`, `showAppMessage()`: avisos (SnackBar, con acción opcional p. ej. Deshacer) desde cualquier parte |
 | `core/account_sync.dart` (90) | `accountSyncProvider`: al iniciar sesión crea el perfil si falta, trae/guarda tema y apariencia en la cuenta y borra archivos vencidos |
 | `core/updater.dart` (150) | `Updater` / `updaterProvider`: revisa GitHub Releases (`build-N`), `newestRelease`, `releaseNotes`, `checkDaily`, `install` (ota_update abre el instalador); `installedVersionProvider` |
+| `core/push.dart` (110) | `pushSyncProvider`: avisos push con Firebase (solo Android; sin `google-services.json` no hace nada): guarda el código del celular en `push_tokens`, abre la ruta del aviso al tocarlo, aviso abajo con la app abierta; `forgetPushToken` (al cerrar sesión) |
 | `core/router.dart` (180) | `routerProvider` (GoRouter): todas las rutas, redirección a login, barra inferior |
 | `core/theme/app_themes.dart` (150) | `AppPalette`, lista de paletas de color, `paletteById()` |
 | `core/theme/theme_controller.dart` (30) | `themeControllerProvider`: paleta elegida (guardada) |
@@ -71,14 +72,16 @@ en la web: Data API v3 + `youtube_player_iframe`). UI y textos en español.
 | Archivo | Contenido |
 |---|---|
 | `features/social/data/social_models.dart` (330) | `Profile`, `ProfileStats`, `Story`, `Post`, `SharedPlaylist`, `StoryLayer` (texto/sticker movible, posición 0-1), `Comment`, `Conversation`, `MessageKind`, `Message`, `MusicMatch`, `Suggestion` |
-| `features/social/data/social_repository.dart` (1000) | Contrato `SocialRepository` + `SupabaseSocialRepository`: perfiles (embed `tracks!profiles_favorite_track_id_fkey`), seguidores, historias vistas, publicaciones, chat (bucket privado `chat`, enlaces temporales, reacciones, visto, no leídos), `touchLastSeen`, `setNowPlaying`/`nowPlaying` (+ `nowPlayingFrom`), `cleanupOldFiles`; helpers `cleanPeopleQuery`, `sortPeopleResults`, `sortStoryGroups`, `mediaPathFromUrl`, `mimeFor` |
+| `features/social/data/social_repository.dart` (1000) | Contrato `SocialRepository` + `SupabaseSocialRepository`: perfiles (embed `tracks!profiles_favorite_track_id_fkey`), seguidores, historias vistas, publicaciones, chat (bucket privado `chat`, enlaces temporales, reacciones, visto, no leídos), `touchLastSeen`, `setNowPlaying`/`nowPlaying` (+ `nowPlayingFrom`), notificaciones (`savePushToken`, `notifications`, `pushPrefs`, `setChatMuted`), `cleanupOldFiles`; helpers `cleanPeopleQuery`, `sortPeopleResults`, `sortStoryGroups`, `mediaPathFromUrl`, `mimeFor` |
 | `features/social/data/now_playing.dart` (75) | "Escuchando ahora": `nowPlayingProvider(userId)`, `shareNowPlayingProvider` (Ajustes > Cuenta), `nowPlayingSyncProvider` (escribe en `profiles.now_playing` al cambiar de canción o pausar; lo vigila el widget raíz) |
+| `features/social/data/notifications.dart` (40) | `activityProvider`, `unreadActivityProvider` (puntito de la campana), `pushPrefsProvider`, `chatMutedProvider` |
 | `features/social/data/chat_realtime.dart` (170) | `ChatRealtime` / `chatRealtimeProvider`: canal Realtime del chat (en línea, escribiendo, "Escuchar juntos"), `ListenState` |
 | `features/social/data/social_providers.dart` (370) | Providers de perfil, seguidores/seguidos, perfil musical, feed, publicación, historias, quién vio, comentarios, chats, reacciones, `unreadTotalProvider`, `suggestionsProvider` + `pickSuggestionSeeds`, `SocialActions` |
 | `features/social/presentation/social_screens.dart` (300) | `SocialHomeScreen`, `_Feed`, `_StoriesRow` (anillo gris si ya viste), `PeopleSearchScreen` (en vivo) |
 | `features/social/presentation/social_widgets.dart` (1200) | `UserAvatar`, `SongChip`, `showSongSheet`, `pickTrack`, `pickImage` (comprime a 1280 px), `timeAgo`, `SocialGuard`, `PostCard` (doble toque ❤️, capas, menú), `SharedPlaylistCard`, `showComments` (borrar/responder), `showPeopleSheet`, `PersonTile`, `showShareSheet` ("Enviar a…"), `friendlyError`, `ErrorView`, `EmptyState`, `SkeletonList`, `UnreadBadge`, `SuggestionCard` |
 | `features/social/presentation/story_layers.dart` (510) | `LayersView` (dibuja y deja mover/agrandar/girar/borrar textos y sticker de música), `LayerContent`, `editTextLayer` (color, fondo, letra) |
 | `features/social/presentation/create_screen.dart` (390) | `CreatePostScreen` (ruta `/crear`, pantalla completa y siempre oscura): publicación o historia con el editor de capas; X con "¿Descartar?" |
+| `features/social/presentation/activity_screen.dart` (140) | `ActivityButton` (campana en Social), `ActivityScreen` (`/social/actividad`: seguidores, me gusta, comentarios) |
 | `features/social/presentation/avatar_crop.dart` (230) | `cropAvatar` (mover/agrandar la foto dentro del círculo antes de subirla; JPEG 512 px), `cropRectFor`, `clampCropOffset`, `coverScale` |
 | `features/social/presentation/story_viewer.dart` (510) | `StoryViewerScreen` (capas, música de fondo, deslizar para cerrar, borrar, quién la vio), `parseHexColor` |
 | `features/social/presentation/messages_screens.dart` (1650) | `MessagesScreen` (no leídos), `ChatScreen` estilo Instagram: burbujas, responder deslizando, reacciones, fotos/archivos/notas de voz (máx. 10 MB), canciones, publicaciones, visto, escribiendo, Escuchar juntos (en el +); botón ⋮ → `ChatInfoScreen` (perfil + pestañas Fotos/Audios/Archivos, `chatMedia`) |
@@ -95,12 +98,14 @@ en la web: Data API v3 + `youtube_player_iframe`). UI y textos en español.
 Barra inferior (`StatefulShellBranch`): `/musica`, `/musica/rankings`,
 `/musica/biblioteca` (+ `lista/:id`), `/musica/buscar` (+ `artista/:id`), `/social`,
 `/social/mensajes`, `/social/perfil` (el botón Crear de la barra no es pestaña: abre `/crear`, `ShellDestination.opens`).
-Pantallas sueltas: `/login`, `/crear` (editor a pantalla completa, fuera del `PlayerHost`: sin barra ni mini reproductor), `/ajustes`, `/social/buscar`, `/social/perfil/editar`,
+Pantallas sueltas: `/login`, `/social/actividad`, `/crear` (editor a pantalla completa, fuera del `PlayerHost`: sin barra ni mini reproductor), `/ajustes`, `/social/buscar`, `/social/perfil/editar`,
 `/social/u/:id` (+ `red?tab=`), `/social/p/:id`, `/social/lista/:id`, `/social/mensajes/:id`, `/historias/:index`.
 
 ## Otros archivos
 
-- `supabase/migrations/`: SQL de tablas y permisos (`*_init.sql` música, `*_social.sql` social, `*_social2.sql` chat, historias vistas, perfil musical, descargas y tema en la cuenta; `*_now_playing.sql` "Escuchando ahora").
+- `supabase/migrations/`: SQL de tablas y permisos (`*_init.sql` música, `*_social.sql` social, `*_social2.sql` chat, historias vistas, perfil musical, descargas y tema en la cuenta; `*_now_playing.sql` "Escuchando ahora"; `*_notifications.sql` push_tokens, notifications + disparadores, push_prefs, chats silenciados).
+- `supabase/functions/send-push/index.ts`: Edge Function (Deno) que manda el aviso por FCM HTTP v1; la llama un Database Webhook al insertar en `notifications`. Pasos en el README.
+- `android/app/google-services.json`: config de Firebase (el plugin de Gradle solo se aplica si existe). Canales de aviso `mensajes` y `actividad` en `MainActivity.kt`.
 - `test/`: pruebas; `fakes.dart` y `fake_social.dart` son dobles de prueba.
 - `.github/workflows/android-apk.yml`: compila el APK en GitHub Actions. Firma fija con los secretos `ANDROID_KEYSTORE_BASE64` y `ANDROID_KEYSTORE_PASSWORD` (alias `musicapp`, crea `android/key.properties`); número de versión = `github.run_number` (el mismo de `build-N`, lo usa "Buscar actualizaciones").
 - `.github/dependabot.yml`: PR diario si hay versión nueva de `youtube_explode_dart` o de NewPipe Extractor.

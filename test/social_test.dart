@@ -314,6 +314,54 @@ void main() {
     expect(nowPlayingFrom({'now_playing': null}, now), isNull);
   });
 
+  testWidgets('la campana muestra la Actividad y la marca como vista', (
+    tester,
+  ) async {
+    social.activity.add(
+      AppNotification(
+        id: 'n1',
+        kind: 'follow',
+        actor: sister,
+        createdAt: DateTime.now(),
+      ),
+    );
+    await start(tester);
+    expect(find.text('1'), findsOneWidget); // puntito de la campana
+    await tester.tap(find.byTooltip('Actividad'));
+    await tester.pumpAndSettle();
+    expect(find.textContaining('empezó a seguirte'), findsOneWidget);
+    expect(social.activityRead, isTrue);
+
+    await tester.tap(find.textContaining('empezó a seguirte'));
+    await tester.pumpAndSettle();
+    expect(find.text('@hermana'), findsWidgets);
+  });
+
+  testWidgets('silenciar un chat desde Info del chat', (tester) async {
+    await start(tester, at: '/social/u/sis');
+    await tester.tap(find.text('Mensaje'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byTooltip('Info del chat'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Silenciar chat'));
+    await tester.pumpAndSettle();
+    expect(social.mutedChats, {'c-sis'});
+  });
+
+  testWidgets('Ajustes > Cuenta > Notificaciones apaga un tipo de aviso', (
+    tester,
+  ) async {
+    await start(tester, at: '/ajustes');
+    await tester.tap(find.text('Cuenta'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Notificaciones'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Me gusta'));
+    await tester.pumpAndSettle();
+    expect(social.prefs['like'], isFalse);
+    expect(social.prefs['follow'], isTrue);
+  });
+
   testWidgets('ver seguidores desde el perfil y la marca "Te sigue"', (
     tester,
   ) async {

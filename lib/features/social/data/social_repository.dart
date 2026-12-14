@@ -44,6 +44,24 @@ abstract class SocialRepository {
 
   /// Lo que escucha [userId] ahora mismo, o null.
   Future<Track?> nowPlaying(String userId);
+
+  // ── Notificaciones ──
+
+  /// Guarda el código de Firebase de este celular (para los avisos push).
+  Future<void> savePushToken(String token);
+  Future<void> deletePushToken(String token);
+
+  /// La Actividad (sin los avisos de chat), lo más nuevo primero.
+  Future<List<AppNotification>> notifications();
+  Future<int> unreadNotifications();
+  Future<void> markNotificationsRead();
+
+  Future<Map<String, bool>> pushPrefs();
+  Future<void> setPushPref(String kind, bool on);
+
+  /// Chat silenciado: no llegan avisos de ese chat.
+  Future<bool> isChatMuted(String conversationId);
+  Future<void> setChatMuted(String conversationId, bool muted);
   Future<Map<String, dynamic>> loadSettings();
   Future<void> saveSettings(Map<String, dynamic> settings);
 
@@ -314,6 +332,88 @@ class SupabaseSocialRepository implements SocialRepository {
       return null;
     }
   }
+
+  @override
+  Future<void> savePushToken(String token) => _db.from('push_tokens').upsert({
+    'token': token,
+    'user_id': myId,
+    'updated_at': DateTime.now().toUtc().toIso8601String(),
+  });
+
+  @override
+  Future<void> deletePushToken(String token) =>
+      _db.from('push_tokens').delete().eq('token', token);
+
+  static const _activityKinds = ['follow', 'like', 'comment'];
+
+  @override
+  Future<List<AppNotification>> notifications() async {
+    final rows = await _db
+        .from('notifications')
+        .select(
+          'id, kind, post_id, conversation_id, body, created_at, read_at, '
+          'actor:profiles!actor_id($_profileCols)',
+        )
+        .eq('user_id', myId)
+        .inFilter('kind', _activityKinds)
+        .order('created_at', ascending: false)
+        .limit(60);
+    return [for (final r in rows) AppNotification.fromJson(r)];
+  }
+
+  @override
+  Future<int> unreadNotifications() => _db
+      .from('notifications')
+      .count(CountOption.exact)
+      .eq('user_id', myId)
+      .inFilter('kind', _activityKinds)
+      .isFilter('read_at', null);
+
+  @override
+  Future<void> markNotificationsRead() async {
+    await _db
+        .from('notifications')
+        .update({'read_at': DateTime.now().toUtc().toIso8601String()})
+        .eq('user_id', myId)
+        .isFilter('read_at', null);
+    // De paso, borra avisos viejos (de chat a los 7 días).
+    await _db.rpc<void>('cleanup_notifications').catchError((Object _) {});
+  }
+
+  @override
+  Future<Map<String, bool>> pushPrefs() async {
+    final row = await _db
+        .from('profiles')
+        .select('push_prefs')
+        .eq('id', myId)
+        .single();
+    final prefs = (row['push_prefs'] as Map?) ?? const {};
+    return {for (final k in pushKinds.keys) k: prefs[k] != false};
+  }
+
+  @override
+  Future<void> setPushPref(String kind, bool on) async {
+    final prefs = {...await pushPrefs(), kind: on};
+    await _db.from('profiles').update({'push_prefs': prefs}).eq('id', myId);
+  }
+
+  @override
+  Future<bool> isChatMuted(String conversationId) async {
+    final row = await _db
+        .from('conversation_members')
+        .select('muted')
+        .eq('conversation_id', conversationId)
+        .eq('user_id', myId)
+        .maybeSingle();
+    return row?['muted'] == true;
+  }
+
+  @override
+  Future<void> setChatMuted(String conversationId, bool muted) => _db
+      .from('conversation_members')
+      .update({'muted': muted})
+      .eq('conversation_id', conversationId)
+      .eq('user_id', myId);
 
   @override
   Future<void> touchLastSeen() => _db

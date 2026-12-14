@@ -112,6 +112,24 @@ usa la YouTube Data API y el reproductor oficial:
 - En Windows y Linux todavía no hay reproductor: la app abre, pero muestra un
   aviso en lugar del video.
 
+## Notificaciones push (Firebase + Supabase)
+
+Todo sigue en Supabase; Firebase solo entrega los avisos al celular.
+
+1. `android/app/google-services.json` (proyecto de Firebase, paquete
+   `com.musicapp.music_app`). Sin ese archivo la app compila igual, sin avisos.
+2. En Supabase > SQL Editor, correr
+   `supabase/migrations/20261216000000_notifications.sql`.
+3. Edge Functions > Deploy a new function > Via Editor: nombre `send-push`,
+   pegar `supabase/functions/send-push/index.ts`. En sus ajustes, apagar
+   "Verify JWT" (la protege `PUSH_WEBHOOK_SECRET`).
+4. Edge Functions > Secrets: `FIREBASE_SERVICE_ACCOUNT` (el .json completo de
+   la cuenta de servicio de Firebase) y `PUSH_WEBHOOK_SECRET` (una clave
+   inventada).
+5. Database > Webhooks > Create: tabla `notifications`, evento Insert, tipo
+   "Supabase Edge Functions" → `send-push`, con el encabezado
+   `x-webhook-secret` = la misma clave.
+
 ## Pruebas
 
 ```bash
