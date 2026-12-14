@@ -81,6 +81,7 @@ class FakeSocialRepository implements SocialRepository {
     String? backgroundColor,
     String? text,
     Track? track,
+    List<StoryLayer> overlays = const [],
   }) async => stories.add(
     Story(
       id: 's${_n++}',
@@ -89,8 +90,20 @@ class FakeSocialRepository implements SocialRepository {
       backgroundColor: backgroundColor,
       text: text,
       track: track,
+      overlays: overlays,
     ),
   );
+
+  final seenStories = <String>{};
+  @override
+  Future<void> markStorySeen(String storyId) async => seenStories.add(storyId);
+
+  @override
+  Future<List<StoryViewer>> storyViewers(String storyId) async => [];
+
+  @override
+  Future<void> deleteStory(String storyId) async =>
+      stories.removeWhere((s) => s.id == storyId);
 
   Post _withLike(Post p) => Post(
     id: p.id,
@@ -120,6 +133,8 @@ class FakeSocialRepository implements SocialRepository {
     String? imageExt,
     String? caption,
     Track? track,
+    List<StoryLayer> overlays = const [],
+    String? playlistId,
   }) async => posts.add(
     Post(
       id: 'p${_n++}',
@@ -127,8 +142,27 @@ class FakeSocialRepository implements SocialRepository {
       createdAt: DateTime.now(),
       caption: caption,
       track: track,
+      overlays: overlays,
     ),
   );
+
+  @override
+  Future<Post> post(String id) async =>
+      _withLike(posts.firstWhere((p) => p.id == id));
+
+  @override
+  Future<List<Profile>> likers(String postId) async =>
+      liked.contains(postId) ? [me] : [];
+
+  final deletedComments = <String>[];
+  @override
+  Future<void> deleteComment(String id) async => deletedComments.add(id);
+
+  @override
+  Future<List<Track>> sharedPlaylistTracks(String playlistId) async => [];
+
+  @override
+  Future<void> makePlaylistPublic(String playlistId) async {}
 
   @override
   Future<void> deletePost(String id) async =>
@@ -172,8 +206,15 @@ class FakeSocialRepository implements SocialRepository {
   @override
   Future<void> sendMessage(
     String conversationId, {
+    MessageKind kind = MessageKind.text,
     String? body,
     Track? track,
+    String? mediaPath,
+    String? fileName,
+    int? fileSize,
+    int? durationMs,
+    String? postId,
+    String? replyToId,
   }) async {
     final list = messagesByConv.putIfAbsent(conversationId, () => [])
       ..add(
@@ -181,14 +222,112 @@ class FakeSocialRepository implements SocialRepository {
           id: 'm${_n++}',
           senderId: myId,
           createdAt: DateTime.now(),
+          kind: kind,
           body: body,
           track: track,
+          mediaPath: mediaPath,
+          fileName: fileName,
+          fileSize: fileSize,
+          durationMs: durationMs,
+          replyToId: replyToId,
         ),
       );
     _ctrl(conversationId).add(List.of(list));
   }
 
   @override
-  Future<String> uploadImage(Uint8List bytes, String ext) async =>
-      'https://img/$ext';
+  Future<void> deleteMessage(Message message) async {
+    final list = messagesByConv.values.firstWhere(
+      (l) => l.any((m) => m.id == message.id),
+    );
+    final i = list.indexWhere((m) => m.id == message.id);
+    list[i] = Message(
+      id: message.id,
+      senderId: message.senderId,
+      createdAt: message.createdAt,
+      deleted: true,
+    );
+  }
+
+  final reactionsList = <Reaction>[];
+  @override
+  Stream<List<Reaction>> reactions(String conversationId) =>
+      Stream.value(reactionsList);
+
+  @override
+  Future<void> react(
+    String conversationId,
+    String messageId,
+    String? emoji,
+  ) async {
+    reactionsList.removeWhere(
+      (r) => r.messageId == messageId && r.userId == myId,
+    );
+    if (emoji != null) {
+      reactionsList.add((messageId: messageId, userId: myId, emoji: emoji));
+    }
+  }
+
+  @override
+  Stream<DateTime?> otherReadAt(String conversationId) => Stream.value(null);
+
+  final readConversations = <String>[];
+  @override
+  Future<void> markRead(String conversationId) async =>
+      readConversations.add(conversationId);
+
+  @override
+  Future<int> unreadTotal() async => 0;
+
+  @override
+  Future<String> uploadChatFile(
+    String conversationId,
+    Uint8List bytes,
+    String ext, {
+    String? contentType,
+  }) async => '$conversationId/$myId/file.$ext';
+
+  @override
+  Future<String> chatFileUrl(String path) async => 'https://files/$path';
+
+  @override
+  Future<String> uploadImage(
+    Uint8List bytes,
+    String ext, {
+    String prefix = '',
+  }) async => 'https://img/$prefix$ext';
+
+  @override
+  Future<void> cleanupOldFiles() async {}
+
+  @override
+  Future<bool> followsMe(String id) async => false;
+
+  @override
+  Future<List<Profile>> followers(String id) async => [
+    if (id == 'sis' && follows.contains('sis')) me,
+  ];
+
+  @override
+  Future<List<Profile>> following(String id) async => [
+    if (id == 'me')
+      for (final f in follows) profiles[f]!,
+  ];
+
+  @override
+  Future<void> ensureProfile() async {}
+
+  Map<String, dynamic> settings = {};
+  @override
+  Future<Map<String, dynamic>> loadSettings() async => settings;
+
+  @override
+  Future<void> saveSettings(Map<String, dynamic> value) async =>
+      settings = value;
+
+  @override
+  Future<List<({String artist, int plays})>> topArtists(String id) async => [];
+
+  @override
+  Future<MusicMatch> musicMatch(String otherId) async => const MusicMatch();
 }

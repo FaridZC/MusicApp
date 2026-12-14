@@ -38,6 +38,12 @@ class AppearanceController extends Notifier<Appearance> {
     );
   }
 
+  /// Aplica la apariencia guardada en tu cuenta (al entrar en otro celular).
+  Future<void> apply(Appearance value) async {
+    await setMode(value.mode);
+    await setPureBlack(value.pureBlack);
+  }
+
   Future<void> setPureBlack(bool value) async {
     state = Appearance(mode: state.mode, pureBlack: value);
     await (await SharedPreferences.getInstance()).setBool(_blackKey, value);

@@ -38,6 +38,11 @@ abstract class LibraryRepository {
 
   /// Canciones escuchadas, la más reciente primero y sin repetir.
   Future<List<Track>> recentlyPlayed({int limit = 20});
+
+  /// Canciones que descargaste (en cualquier celular con tu cuenta), para
+  /// volver a bajarlas en otro. Sin cuenta, la lista está vacía.
+  Future<List<Track>> savedDownloads();
+  Future<void> setSavedDownload(Track track, bool value);
 }
 
 /// Guarda la canción en la tabla `tracks` (si no estaba) y devuelve su id.
@@ -257,6 +262,37 @@ class SupabaseLibraryRepository implements LibraryRepository {
           t,
     ].take(limit).toList();
   }
+
+  @override
+  Future<List<Track>> savedDownloads() async {
+    final rows = await _db
+        .from('user_downloads')
+        .select('tracks($_trackCols)')
+        .eq('user_id', _uid)
+        .order('created_at', ascending: false);
+    return [
+      for (final r in rows)
+        Track.fromJson(r['tracks'] as Map<String, dynamic>),
+    ];
+  }
+
+  @override
+  Future<void> setSavedDownload(Track track, bool value) async {
+    if (value) {
+      await _db.from('user_downloads').upsert({
+        'user_id': _uid,
+        'track_id': await _trackId(track),
+      });
+    } else {
+      final id = await _existingTrackId(track);
+      if (id == null) return;
+      await _db
+          .from('user_downloads')
+          .delete()
+          .eq('user_id', _uid)
+          .eq('track_id', id);
+    }
+  }
 }
 
 /// Guarda todo en el dispositivo. Se usa cuando no hay Supabase configurado.
@@ -394,4 +430,10 @@ class LocalLibraryRepository implements LibraryRepository {
   @override
   Future<List<Track>> recentlyPlayed({int limit = 20}) async =>
       (await _tracks(_histKey)).take(limit).toList();
+
+  @override
+  Future<List<Track>> savedDownloads() async => const [];
+
+  @override
+  Future<void> setSavedDownload(Track track, bool value) async {}
 }

@@ -14,6 +14,7 @@ import '../features/social/presentation/create_screen.dart';
 import '../features/social/presentation/messages_screens.dart';
 import '../features/social/presentation/profile_screens.dart';
 import '../features/social/presentation/social_screens.dart';
+import '../features/social/presentation/social_widgets.dart';
 import '../features/social/presentation/story_viewer.dart';
 import '../shared/app_shell.dart';
 import 'config.dart';
@@ -29,9 +30,16 @@ const _musicTabs = [
   ShellDestination(Icons.search, Icons.search, 'Buscar'),
 ];
 
+Widget _unread(Widget icon) => UnreadBadge(child: icon);
+
 const _socialTabs = [
   ShellDestination(Icons.home_outlined, Icons.home, 'Inicio'),
-  ShellDestination(Icons.send_outlined, Icons.send, 'Mensajes'),
+  ShellDestination(
+    Icons.send_outlined,
+    Icons.send,
+    'Mensajes',
+    wrapIcon: _unread,
+  ),
   ShellDestination(Icons.add_box_outlined, Icons.add_box, 'Crear'),
   ShellDestination(Icons.person_outline, Icons.person, 'Perfil'),
 ];
@@ -86,6 +94,30 @@ final routerProvider = Provider<GoRouter>((ref) {
             path: '/social/u/:id',
             builder: (_, state) =>
                 UserProfileScreen(userId: state.pathParameters['id']!),
+            routes: [
+              GoRoute(
+                path: 'red',
+                builder: (_, state) => FollowListScreen(
+                  userId: state.pathParameters['id']!,
+                  initialTab:
+                      int.tryParse(state.uri.queryParameters['tab'] ?? '') ??
+                      0,
+                  profile: state.extra as Profile?,
+                ),
+              ),
+            ],
+          ),
+          GoRoute(
+            path: '/social/p/:id',
+            builder: (_, state) =>
+                PostScreen(postId: state.pathParameters['id']!),
+          ),
+          GoRoute(
+            path: '/social/lista/:id',
+            builder: (_, state) => SharedPlaylistScreen(
+              id: state.pathParameters['id']!,
+              name: state.uri.queryParameters['nombre'] ?? '',
+            ),
           ),
           GoRoute(
             path: '/social/mensajes/:id',

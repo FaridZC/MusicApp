@@ -21,6 +21,9 @@ abstract class PlaybackEngine {
   Future<void> pause();
   Future<void> seek(Duration position);
 
+  /// Detiene todo y quita la notificación (al cerrar el mini reproductor).
+  Future<void> close();
+
   /// Vista del reproductor. Algunas fuentes (YouTube) exigen que se vea.
   Widget buildView(BuildContext context);
 

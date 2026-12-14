@@ -3,6 +3,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 
+import 'core/account_sync.dart';
 import 'core/config.dart';
 import 'core/crash_report.dart';
 import 'core/messenger.dart';
@@ -51,6 +52,7 @@ class _MusicAppState extends ConsumerState<MusicApp> {
 
   @override
   Widget build(BuildContext context) {
+    ref.watch(accountSyncProvider);
     final palette = ref.watch(themeControllerProvider);
     final look = ref.watch(appearanceProvider);
     return MaterialApp.router(

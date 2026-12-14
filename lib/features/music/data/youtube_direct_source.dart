@@ -142,6 +142,17 @@ class YoutubeDirectSource implements MusicSource, ArtistCatalog {
     });
   }
 
+  /// Sugerencias de búsqueda (como en YouTube) para lo que se va escribiendo.
+  Future<List<String>> suggestions(String query) async {
+    final q = query.trim();
+    if (q.isEmpty) return const [];
+    final np = newPipe;
+    final list = np != null
+        ? await np.suggestions(q)
+        : await _yt.search.getQuerySuggestions(q);
+    return list.take(8).toList();
+  }
+
   @override
   Future<List<Artist>> searchArtists(String query, {int limit = 6}) async {
     final q = query.trim();

@@ -65,6 +65,14 @@ class NewPipeStreams {
     return [for (final m in raw ?? const <Map>[]) m.cast<String, dynamic>()];
   }
 
+  /// Sugerencias de búsqueda de YouTube para lo que se va escribiendo.
+  Future<List<String>> suggestions(String query) async {
+    final raw = await _channel.invokeListMethod<String>('suggestions', {
+      'query': query,
+    });
+    return raw ?? const [];
+  }
+
   /// "Radio" de YouTube Music: canciones parecidas a [videoId].
   Future<List<Map<String, dynamic>>> radio(String videoId) async {
     final raw = await _channel.invokeListMethod<Map>('radio', {'id': videoId});

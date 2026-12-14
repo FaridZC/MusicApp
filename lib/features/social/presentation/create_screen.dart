@@ -2,11 +2,14 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 import 'package:material_ui/material_ui.dart';
 
+import '../../../core/messenger.dart';
 import '../../../shared/app_shell.dart';
 import '../../music/data/music_source.dart';
 import '../../music/player/player_controller.dart';
+import '../data/social_models.dart';
 import '../data/social_providers.dart';
 import 'social_widgets.dart';
+import 'story_layers.dart';
 import 'story_viewer.dart';
 
 enum _Kind { story, post }
@@ -33,66 +36,111 @@ class _CreatePostScreenState extends ConsumerState<CreatePostScreen> {
   PickedImage? _image;
   String _color = storyColors.first;
   Track? _track;
-  final _text = TextEditingController();
+  final _caption = TextEditingController();
+  List<StoryLayer> _layers = [];
   bool _publishing = false;
 
   @override
   void initState() {
     super.initState();
-    // Propone la canción que está sonando.
-    _track = ref.read(playerProvider).current;
+    // Propone la canción que está sonando, con su sticker.
+    final now = ref.read(playerProvider).current;
+    if (now != null) _setTrack(now);
   }
 
   @override
   void dispose() {
-    _text.dispose();
+    _caption.dispose();
     super.dispose();
+  }
+
+  void _setTrack(Track? t) {
+    _track = t;
+    final i = _layers.indexWhere((l) => l.isSong);
+    if (t == null) {
+      if (i != -1) _layers = [..._layers]..removeAt(i);
+    } else if (i == -1) {
+      _layers = [..._layers, const StoryLayer(type: 'song', y: 0.78)];
+    }
+  }
+
+  Future<void> _addText([int? index]) async {
+    final edited = await editTextLayer(
+      context,
+      index == null ? null : _layers[index],
+    );
+    if (!mounted) return;
+    setState(() {
+      if (index == null) {
+        if (edited != null) _layers = [..._layers, edited];
+      } else if (edited == null) {
+        _layers = [..._layers]..removeAt(index);
+      } else {
+        _layers = [..._layers]..[index] = edited;
+      }
+    });
+  }
+
+  Future<void> _pickSong() async {
+    final t = await pickTrack(context);
+    if (t != null) setState(() => _setTrack(t));
+  }
+
+  void _tapLayer(int i) {
+    final l = _layers[i];
+    if (l.isSong) {
+      // Cambia el estilo del sticker: tarjeta → mini → solo portada.
+      setState(
+        () => _layers = [..._layers]..[i] = l.copyWith(style: (l.style + 1) % 3),
+      );
+    } else {
+      _addText(i);
+    }
   }
 
   bool get _canPublish =>
       !_publishing &&
-      (_image != null || _track != null || _text.text.trim().isNotEmpty);
+      (_image != null ||
+          _track != null ||
+          _layers.isNotEmpty ||
+          _caption.text.trim().isNotEmpty);
 
   Future<void> _publish() async {
     final repo = ref.read(socialRepositoryProvider)!;
     setState(() => _publishing = true);
     try {
-      final text = _text.text.trim().isEmpty ? null : _text.text.trim();
+      final caption = _caption.text.trim();
       if (_kind == _Kind.story) {
         await repo.createStory(
           image: _image?.bytes,
           imageExt: _image?.ext,
           backgroundColor: _image == null ? _color : null,
-          text: text,
           track: _track,
+          overlays: _layers,
         );
       } else {
         await repo.createPost(
           image: _image?.bytes,
           imageExt: _image?.ext,
-          caption: text,
+          caption: caption.isEmpty ? null : caption,
           track: _track,
+          overlays: _layers,
         );
       }
       ref.read(socialActionsProvider).refreshAfterPublishing();
       if (!mounted) return;
       setState(() {
         _image = null;
-        _text.clear();
+        _layers = [];
+        _caption.clear();
+        _setTrack(null);
       });
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(
-          content: Text(
-            _kind == _Kind.story ? 'Historia publicada' : 'Publicación lista',
-          ),
-        ),
+      showAppMessage(
+        _kind == _Kind.story ? 'Historia publicada' : 'Publicación lista',
       );
       context.go('/social');
     } catch (e) {
-      if (mounted) {
-        ScaffoldMessenger.of(context)
-            .showSnackBar(SnackBar(content: Text('No se pudo publicar: $e')));
-      }
+      showAppMessage('No se pudo publicar: ${friendlyError(e)}');
     } finally {
       if (mounted) setState(() => _publishing = false);
     }
@@ -102,6 +150,19 @@ class _CreatePostScreenState extends ConsumerState<CreatePostScreen> {
   Widget build(BuildContext context) {
     final isStory = _kind == _Kind.story;
     final scheme = Theme.of(context).colorScheme;
+
+    Widget tool(IconData icon, String tip, VoidCallback onTap) => Padding(
+      padding: const EdgeInsets.only(bottom: 8),
+      child: IconButton.filledTonal(
+        tooltip: tip,
+        style: IconButton.styleFrom(
+          backgroundColor: Colors.black45,
+          foregroundColor: Colors.white,
+        ),
+        icon: Icon(icon),
+        onPressed: onTap,
+      ),
+    );
 
     return Scaffold(
       appBar: AppBar(
@@ -140,7 +201,7 @@ class _CreatePostScreenState extends ConsumerState<CreatePostScreen> {
                       fit: StackFit.expand,
                       children: [
                         ColoredBox(
-                          color: isStory
+                          color: isStory || _image != null
                               ? parseHexColor(_color, scheme.surfaceContainer)
                               : scheme.surfaceContainer,
                         ),
@@ -148,63 +209,65 @@ class _CreatePostScreenState extends ConsumerState<CreatePostScreen> {
                           Image.memory(_image!.bytes, fit: BoxFit.cover)
                         else if (!isStory && _track?.artworkUrl != null)
                           Image.network(_track!.artworkUrl!, fit: BoxFit.cover),
-                        if (isStory && _text.text.trim().isNotEmpty)
-                          Center(
-                            child: Padding(
-                              padding: const EdgeInsets.all(20),
-                              child: Text(
-                                _text.text,
-                                textAlign: TextAlign.center,
-                                style: const TextStyle(
-                                  color: Colors.white,
-                                  fontSize: 22,
-                                  fontWeight: FontWeight.w800,
-                                  shadows: [
-                                    Shadow(
-                                      blurRadius: 8,
-                                      color: Colors.black54,
-                                    ),
-                                  ],
-                                ),
-                              ),
-                            ),
-                          ),
-                        if (_track != null)
-                          Positioned(
-                            left: 16,
-                            right: 16,
-                            bottom: 20,
-                            child: Center(
-                              child: SongChip(_track!, onDark: true),
-                            ),
-                          ),
+                        LayersView(
+                          layers: _layers,
+                          track: _track,
+                          onChanged: (i, l) =>
+                              setState(() => _layers = [..._layers]..[i] = l),
+                          onDelete: (i) => setState(() {
+                            if (_layers[i].isSong) {
+                              _track = null;
+                            }
+                            _layers = [..._layers]..removeAt(i);
+                          }),
+                          onTapLayer: _tapLayer,
+                        ),
                         Positioned(
                           top: 8,
                           right: 8,
-                          child: _image == null
-                              ? IconButton.filledTonal(
-                                  tooltip: 'Elegir foto',
-                                  icon: const Icon(
-                                    Icons.add_photo_alternate_outlined,
-                                  ),
-                                  onPressed: () async {
+                          child: Column(
+                            children: [
+                              if (_image == null)
+                                tool(
+                                  Icons.add_photo_alternate_outlined,
+                                  'Elegir foto',
+                                  () async {
                                     final img = await pickImage();
-                                    if (img == null) return;
-                                    setState(() => _image = img);
+                                    if (img != null) {
+                                      setState(() => _image = img);
+                                    }
                                   },
                                 )
-                              : IconButton.filledTonal(
-                                  tooltip: 'Quitar foto',
-                                  icon: const Icon(Icons.close),
-                                  onPressed: () =>
-                                      setState(() => _image = null),
+                              else
+                                tool(
+                                  Icons.hide_image_outlined,
+                                  'Quitar foto',
+                                  () => setState(() => _image = null),
                                 ),
+                              tool(Icons.text_fields, 'Agregar texto', _addText),
+                              tool(
+                                Icons.music_note,
+                                _track == null
+                                    ? 'Agregar canción'
+                                    : 'Cambiar canción',
+                                _pickSong,
+                              ),
+                            ],
+                          ),
                         ),
                       ],
                     ),
                   ),
                 ),
               ),
+            ),
+            const SizedBox(height: 8),
+            Text(
+              'Arrastra para mover · pellizca para agrandar o girar · '
+              'suéltalo en el basurero para quitarlo · toca la canción '
+              'para cambiar su estilo',
+              textAlign: TextAlign.center,
+              style: Theme.of(context).textTheme.bodySmall,
             ),
             if (isStory && _image == null) ...[
               const SizedBox(height: 12),
@@ -229,33 +292,23 @@ class _CreatePostScreenState extends ConsumerState<CreatePostScreen> {
                 ],
               ),
             ],
-            const SizedBox(height: 16),
-            TextField(
-              controller: _text,
-              maxLines: 3,
-              minLines: 1,
-              onChanged: (_) => setState(() {}),
-              decoration: InputDecoration(
-                hintText: isStory
-                    ? 'Escribe algo (opcional)'
-                    : 'Escribe una descripción',
+            if (!isStory) ...[
+              const SizedBox(height: 16),
+              TextField(
+                controller: _caption,
+                maxLines: 3,
+                minLines: 1,
+                onChanged: (_) => setState(() {}),
+                decoration: const InputDecoration(
+                  hintText: 'Escribe una descripción',
+                ),
               ),
-            ),
-            const SizedBox(height: 12),
-            OutlinedButton.icon(
-              icon: const Icon(Icons.music_note),
-              label: Text(
-                _track == null ? 'Agregar canción' : 'Cambiar canción',
-              ),
-              onPressed: () async {
-                final t = await pickTrack(context);
-                if (t != null) setState(() => _track = t);
-              },
-            ),
+            ],
             if (_track != null)
-              TextButton(
-                onPressed: () => setState(() => _track = null),
-                child: const Text('Quitar canción'),
+              TextButton.icon(
+                icon: const Icon(Icons.music_off_outlined),
+                onPressed: () => setState(() => _setTrack(null)),
+                label: Text('Quitar "${_track!.title}"'),
               ),
             const SizedBox(height: 16),
             FilledButton(
