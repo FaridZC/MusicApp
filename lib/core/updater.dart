@@ -36,6 +36,22 @@ class AppRelease {
   ];
 }
 
+/// Todos los cambios de varias versiones juntos en un solo resumen (sin
+/// separar por versión), agrupados por tipo y sin repetidos. Las líneas sin
+/// etiqueta (mensajes técnicos de versiones viejas) solo se usan si ninguna
+/// versión trae cambios con etiqueta.
+List<ReleaseNote> combinedNotes(List<AppRelease> releases) {
+  final all = [for (final r in releases) ...r.groupedNotes];
+  final labeled = all.where((n) => n.kind != NoteKind.other).toList();
+  final source = labeled.isEmpty ? all : labeled;
+  final seen = <String>{};
+  return [
+    for (final kind in NoteKind.values)
+      for (final n in source)
+        if (n.kind == kind && seen.add(n.text.toLowerCase().trim())) n,
+  ];
+}
+
 /// Tipo de cambio, según la etiqueta con la que empieza la línea.
 enum NoteKind {
   feature('Nuevas funciones'),

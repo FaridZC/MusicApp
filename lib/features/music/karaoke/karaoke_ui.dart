@@ -158,16 +158,28 @@ Future<void> openKaraoke(
     try {
       await karaoke.prepare(track);
     } catch (e) {
-      showAppMessage('No se pudo preparar el karaoke. Intenta de nuevo.');
+      _showError('No se pudo preparar el karaoke', e);
       return;
     }
     showAppMessage('¡Karaoke listo! 🎤');
   }
   try {
     await karaoke.enable(track);
-  } catch (_) {
-    showAppMessage('No se pudo encender el karaoke');
+  } catch (e) {
+    _showError('No se pudo encender el karaoke', e);
   }
+}
+
+/// Aviso con el motivo y un botón para copiarlo (sirve para reportarlo).
+void _showError(String title, Object error) {
+  final detail = error is PlatformException
+      ? (error.message ?? error.code)
+      : '$error';
+  showAppMessage(
+    '$title: $detail',
+    actionLabel: 'Copiar',
+    onAction: () => Clipboard.setData(ClipboardData(text: '$title: $detail')),
+  );
 }
 
 Future<void> _askDownload(BuildContext context, WidgetRef ref, Track track) =>

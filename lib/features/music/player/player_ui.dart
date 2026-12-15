@@ -1,6 +1,5 @@
 import 'dart:math';
 import 'dart:async';
-import 'dart:ui' as ui;
 import 'dart:ui' show ImageFilter, lerpDouble;
 
 import 'package:flutter/physics.dart';
@@ -315,20 +314,23 @@ class _PlayerHostState extends ConsumerState<PlayerHost>
                           ignoring: !carousel,
                           child: carousel
                               ? _ArtCarousel(side: full.width, width: panelW)
-                              : Opacity(
-                                  opacity: 1 - _drop.value,
-                                  child: video
-                                      ? ClipRRect(
-                                          borderRadius: BorderRadius.circular(
-                                            lerpDouble(8, 16, t)!,
+                              : _HideWithMini(
+                                  hidden: widget.hideMini && _open.value == 0,
+                                  child: Opacity(
+                                    opacity: 1 - _drop.value,
+                                    child: video
+                                        ? ClipRRect(
+                                            borderRadius: BorderRadius.circular(
+                                              lerpDouble(8, 16, t)!,
+                                            ),
+                                            child: child,
+                                          )
+                                        : _AlbumArt(
+                                            track: track,
+                                            radius: lerpDouble(8, 16, t)!,
+                                            openness: _open.value,
                                           ),
-                                          child: child,
-                                        )
-                                      : _AlbumArt(
-                                          track: track,
-                                          radius: lerpDouble(8, 16, t)!,
-                                          openness: _open.value,
-                                        ),
+                                  ),
                                 ),
                         ),
                       ),
@@ -342,6 +344,27 @@ class _PlayerHostState extends ConsumerState<PlayerHost>
       ),
     );
   }
+}
+
+/// Se va con el minirreproductor cuando este se esconde (p. ej. en un chat):
+/// baja y se desvanece igual que él.
+class _HideWithMini extends StatelessWidget {
+  const _HideWithMini({required this.hidden, required this.child});
+  final bool hidden;
+  final Widget child;
+
+  @override
+  Widget build(BuildContext context) => AnimatedSlide(
+    // La portada mide menos que el mini: baja más para salir igual.
+    offset: Offset(0, hidden ? 2.4 : 0),
+    duration: const Duration(milliseconds: 220),
+    curve: Curves.easeOutCubic,
+    child: AnimatedOpacity(
+      opacity: hidden ? 0 : 1,
+      duration: const Duration(milliseconds: 180),
+      child: child,
+    ),
+  );
 }
 
 /// Portada del álbum que viaja entre el minirreproductor y la pantalla
@@ -651,7 +674,6 @@ class MiniPlayer extends ConsumerWidget {
       return GlassSurface(
         borderRadius: BorderRadius.circular(24),
         opacity: 0.5,
-        backdropKey: bottomBarBackdrop,
         child: Material(type: MaterialType.transparency, child: body),
       );
     }
@@ -1116,10 +1138,19 @@ class BlurredArtBackground extends StatelessWidget {
               duration: const Duration(milliseconds: 600),
               child: cheap
                   ? KeyedSubtree(key: ValueKey(('tiny', url)), child: tiny)
-                  : _PreBlurredArt(
+                  // Como en la primera versión de Cristal: desenfoque en
+                  // vivo de la portada.
+                  : ImageFiltered(
                       key: ValueKey(('blur', url)),
-                      url: url,
-                      placeholder: tiny,
+                      imageFilter: ImageFilter.blur(sigmaX: 40, sigmaY: 40),
+                      child: Image(
+                        image: artworkProvider(url, 120),
+                        fit: BoxFit.cover,
+                        width: double.infinity,
+                        height: double.infinity,
+                        gaplessPlayback: true,
+                        errorBuilder: (_, _, _) => ColoredBox(color: tint),
+                      ),
                     ),
             ),
           ),
@@ -1141,103 +1172,6 @@ class BlurredArtBackground extends StatelessWidget {
       ],
     );
   }
-}
-
-/// Portada desenfocada una sola vez, en pequeño, y guardada como imagen.
-///
-/// Antes el desenfoque fuerte (sigma 40) se calculaba en cada fotograma
-/// sobre toda la pantalla, lo que en celulares de gama media y baja hacía
-/// ir lento el reproductor. El resultado se ve igual: un desenfoque así de
-/// fuerte no tiene detalles, así que hacerlo sobre 96 px y estirarlo no
-/// cambia nada a la vista.
-class _PreBlurredArt extends StatelessWidget {
-  const _PreBlurredArt({
-    super.key,
-    required this.url,
-    required this.placeholder,
-  });
-  final String url;
-  final Widget placeholder;
-
-  @override
-  Widget build(BuildContext context) {
-    return LayoutBuilder(
-      builder: (context, box) {
-        final longest = max(box.maxWidth, box.maxHeight);
-        // Misma fuerza que sigma 40 en pantalla, medida en la imagen chica
-        // (que se estira a "longest" y luego 1.4 veces).
-        final sigma = longest.isFinite && longest > 0
-            ? (40 * _blurSide / (longest * 1.4) * 2).round() / 2
-            : 3.0;
-        return Consumer(
-          builder: (context, ref, _) {
-            final image = ref.watch(_preBlurredProvider((url, sigma))).value;
-            if (image == null) return placeholder;
-            return RawImage(
-              image: image,
-              fit: BoxFit.cover,
-              width: double.infinity,
-              height: double.infinity,
-              filterQuality: FilterQuality.medium,
-            );
-          },
-        );
-      },
-    );
-  }
-}
-
-/// Lado de la imagen desenfocada guardada.
-const _blurSide = 96;
-
-final _preBlurredProvider = FutureProvider.family<ui.Image?, (String, double)>((
-  ref,
-  key,
-) async {
-  final (url, sigma) = key;
-  final source = await _decode(artworkProvider(url, 120));
-  if (source == null) return null;
-  const side = _blurSide;
-  final recorder = ui.PictureRecorder();
-  final canvas = Canvas(recorder);
-  final dst = Rect.fromLTWH(0, 0, side.toDouble(), side.toDouble());
-  canvas.drawImageRect(
-    source,
-    Rect.fromLTWH(0, 0, source.width.toDouble(), source.height.toDouble()),
-    dst,
-    Paint()
-      ..filterQuality = FilterQuality.medium
-      ..imageFilter = ImageFilter.blur(
-        sigmaX: sigma,
-        sigmaY: sigma,
-        tileMode: TileMode.clamp,
-      ),
-  );
-  final picture = recorder.endRecording();
-  final blurred = await picture.toImage(side, side);
-  picture.dispose();
-  ref.onDispose(blurred.dispose);
-  return blurred;
-});
-
-/// Carga una imagen y devuelve su `ui.Image` (null si falla).
-Future<ui.Image?> _decode(ImageProvider provider) {
-  final done = Completer<ui.Image?>();
-  final stream = provider.resolve(ImageConfiguration.empty);
-  late final ImageStreamListener listener;
-  listener = ImageStreamListener(
-    (info, _) {
-      if (!done.isCompleted) done.complete(info.image.clone());
-      info.dispose();
-      stream.removeListener(listener);
-    },
-    onError: (_, _) {
-      if (!done.isCompleted) done.complete(null);
-      stream.removeListener(listener);
-    },
-  );
-  stream.addListener(listener);
-  return done.future;
 }
 
 /// Botón grande de reproducir. En Cristal es un círculo de vidrio con un

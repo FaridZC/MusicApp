@@ -117,7 +117,6 @@ class _NavFrame extends StatelessWidget {
     return GlassSurface(
       borderRadius: radius,
       opacity: 0.5,
-      backdropKey: bottomBarBackdrop,
       child: child,
     );
   }

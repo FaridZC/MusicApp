@@ -33,7 +33,7 @@ en la web: Data API v3 + `youtube_player_iframe`). UI y textos en español.
 | `core/theme/theme_controller.dart` (30) | `themeControllerProvider`: paleta elegida (guardada) |
 | `core/theme/appearance_controller.dart` (100) | `appearanceProvider`: Sistema/Claro/Oscuro + negro puro OLED + estilo Cristal (`glass`) y "Reducir transparencia" (se guardan en la cuenta) |
 | `shared/app_shell.dart` (150) | `AppShell` (barra inferior), `ShellDestination` (`wrapIcon` para el globito de no leídos; `opens` = botón que abre otra pantalla en vez de pestaña), `TopActions`, `ComingSoon` |
-| `shared/glass.dart` (330) | Estilo Cristal: `GlassTheme` (extensión del tema; `pureBlack` = Negro puro en Cristal), `GlassSurface` (vidrio con desenfoque, borde y reflejo; sólido con Reducir transparencia; `backdropKey`: `bottomBarBackdrop` lo comparten barra inferior y mini reproductor = un solo desenfoque; los demás vidrios de una misma pantalla comparten una captura por ruta, y lo que va encima de un vidrio usa una propia), `GlassIconButton` (círculo de vidrio; en Clásico, el botón de siempre), `GlassCircle`, `PressScale`, `GlassBackdrop` (fondo degradado de toda la app) |
+| `shared/glass.dart` (330) | Estilo Cristal: `GlassTheme` (extensión del tema; `pureBlack` = Negro puro en Cristal), `GlassSurface` (vidrio con desenfoque propio, borde y reflejo; sólido con Reducir transparencia), `GlassIconButton` (círculo de vidrio; en Clásico, el botón de siempre), `GlassCircle`, `PressScale`, `GlassBackdrop` (fondo degradado de toda la app) |
 | `shared/app_sheet.dart` (330) | `showAppSheet` (ventana flotante centrada, en el navegador raíz: encima de la barra inferior y del mini reproductor), `SheetHeader`, `SheetAction`, `StaggeredIn` (entrada escalonada) |
 
 ### Auth
@@ -58,18 +58,19 @@ en la web: Data API v3 + `youtube_player_iframe`). UI y textos en español.
 ### Música: reproductor
 | Archivo | Contenido |
 |---|---|
+| `features/music/player/youtube_stream_source.dart` (110) | `YoutubeChunkedSource` (audio de googlevideo pedido por pedazos de 512 KB con `Range`, como las descargas: evita el "Source error" de YouTube), `youtubeAudioSource` |
 | `features/music/player/playback_engine.dart` (58) | Contrato `PlaybackEngine` (`showsVideo`, `problem`, `close` = detener y quitar notificación), `EngineStatus`, `RemoteControls` (siguiente/anterior y corazón de la notificación) |
 | `features/music/player/audio_engine.dart` (380) | `BackgroundAudio` (audio_service: segundo plano y notificación: anterior · play · siguiente · corazón; vista pequeña con índices 0-2 por EMUI; `onTaskRemoved`: al cerrar la app desde recientes se detiene), `AudioEngine` (just_audio, solo audio; archivo local si está descargada) |
 | `features/music/player/youtube_engine.dart` (135) | `YoutubeEngine` (IFrame, web); `UnsupportedEngine` (Windows/Linux) |
 | `features/music/player/player_controller.dart` (370) | `PlaybackState`, `LoopMode`, `PlayerController` / `playerProvider`: cola, aleatorio, repetir, temporizador, `syncFavorite`, `reloadCurrent` (reabrir donde iba), `close` (cerrar el mini reproductor, sin aviso) |
 | `features/music/player/lyrics_screen.dart` (450) | `showLyrics`, `LyricsScreen` (botón Letra del reproductor): letra sincronizada tipo Apple Music (`_SyncedLyrics`: línea actual grande, las demás atenuadas/borrosas, se mueve sola, tocar = saltar), `_PlainLyrics`, `_Interlude`, `_Controls`; botón Compartir → `_SelectLines` (hasta 5 líneas) |
 | `features/music/player/lyrics_share.dart` (230) | `showShareLyrics` (ventana: Dentro de la app = historia con la tarjeta vía `/crear?tipo=historia` + `extra`; Aplicación externa = `share_plus`), `LyricsCard` (tarjeta 9:16, se guarda como PNG 1080 px) |
-| `features/music/player/player_ui.dart` (1300) | `PlayerHost` (`hideMini` esconde el mini; animación abrir/cerrar con resorte y arrastre, portada que viaja; deslizar el mini hacia abajo lo cierra), `_AlbumArt`, `_ArtCarousel` (abierto del todo: portada deslizable con la cola, asoma la siguiente; `_QueueArt`), `closePlayer`, `MiniPlayer` (con X; cápsula de vidrio en Cristal), `FullPlayer` (se acomoda al alto de la pantalla; en Cristal: portada desenfocada de fondo `BlurredArtBackground` (también la usa la letra; `_PreBlurredArt`/`_preBlurredProvider`: se desenfoca una vez a 96 px y se guarda, no en cada fotograma), `artColorProvider`, también con Reducir transparencia en versión liviana; `_PlayButton` de vidrio), `showQueue`, `showSleepTimer` (`_SleepTimerSheet`, pastillas y anillo) |
+| `features/music/player/player_ui.dart` (1300) | `PlayerHost` (`hideMini` esconde el mini; animación abrir/cerrar con resorte y arrastre, portada que viaja; deslizar el mini hacia abajo lo cierra), `_AlbumArt`, `_ArtCarousel` (abierto del todo: portada deslizable con la cola, asoma la siguiente; `_QueueArt`), `closePlayer`, `MiniPlayer` (con X; cápsula de vidrio en Cristal), `FullPlayer` (se acomoda al alto de la pantalla; en Cristal: portada desenfocada en vivo de fondo `BlurredArtBackground` (también la usa la letra), `artColorProvider`, también con Reducir transparencia en versión liviana; `_PlayButton` de vidrio), `showQueue`, `showSleepTimer` (`_SleepTimerSheet`, pastillas y anillo) |
 
 ### Música: karaoke (solo Android ARM)
 | Archivo | Contenido |
 |---|---|
-| `features/music/karaoke/karaoke_controller.dart` (330) | `karaokeProvider` / `KaraokeController`: modelo Spleeter de sherpa-onnx (se descarga la 1.ª vez, ~35 MB), `prepare` (descarga → WAV (Kotlin) → separa voz/música → m4a, una vez por canción, solo descargadas), `enable`/`setVoice`/`disable` (mezcla en caché; `fileFor` la usa el motor de audio), se apaga al cambiar de canción; `KaraokeState`, `karaokeKey`, `supported` |
+| `features/music/karaoke/karaoke_controller.dart` (330) | `karaokeProvider` / `KaraokeController`: modelo Spleeter de sherpa-onnx (se descarga la 1.ª vez, ~35 MB), `prepare` (descarga → WAV (Kotlin) → separa voz/música → m4a, una vez por canción, solo descargadas), `enable`/`setVoice`/`disable` (mezcla en caché; `fileFor` la usa el motor de audio), se apaga al cambiar de canción; `removeTrack`/`removeModel`/`removeAll` (Almacenamiento); `_extractModel` y `separateInBackground` mandan al isolate solo datos simples (si el cierre ve el controlador, falla); `KaraokeState`, `karaokeKey`, `supported` |
 | `features/music/karaoke/separator.dart` (330) | FFI a `libsherpa-onnx-c-api.so` (`Spleeter`), `separateFile` / `separateInBackground` (por trozos de 20 s con 1 s de cruce, en un isolate), `mixInBackground` |
 | `features/music/karaoke/wav.dart` (150) | `WavReader` / `WavWriter` (PCM 16 bits, por partes) |
 | `features/music/karaoke/karaoke_ui.dart` (300) | `KaraokeButton` (micrófono flotante en la letra), `KaraokeBar` (volumen de la voz), `openKaraoke` (aviso de rendimiento y batería, pedir descarga, preparar, encender/apagar) |
@@ -104,14 +105,15 @@ en la web: Data API v3 + `youtube_player_iframe`). UI y textos en español.
 | Archivo | Contenido |
 |---|---|
 | `features/settings/settings_screen.dart` (450) | `SettingsScreen`: botones Estilo (Clásico/Cristal, `_StyleTile`), Apariencia, Color, Cuenta y Buscar actualizaciones; cada uno abre una ventana centrada (`showAppSheet`); `_PaletteTile` |
-| `features/settings/update_sheet.dart` (230) | `checkForUpdates` (ventana "Actualización disponible" con los cambios de cada versión que falta, agrupados; descarga con progreso; Más tarde), `checkForUpdatesOnStart` (al abrir la app) |
+| `features/settings/storage_screen.dart` (430) | `StorageScreen` (ruta `/ajustes/almacenamiento`): total y barra por partes, canciones descargadas (borrar una o todas), karaoke (modelo y canciones preparadas), caché (`clearCache`), otros; `storageUsageProvider`, `measureStorage`, `StorageUsage` |
+| `features/settings/update_sheet.dart` (230) | `checkForUpdates` (ventana "Actualización disponible": un solo resumen de todas las versiones que faltan (`combinedNotes` en `updater.dart`, sin repetidos), primero 4 novedades + "Y además N mejoras…", y "Ver todos los cambios" (`_NotesSummary`); descarga con progreso; Más tarde), `checkForUpdatesOnStart` (al abrir la app) |
 
 ## Rutas (`core/router.dart`)
 
 Barra inferior (`StatefulShellBranch`): `/musica`, `/musica/rankings`,
 `/musica/biblioteca` (+ `lista/:id`), `/musica/buscar` (+ `artista/:id`, `album/:id`), `/social`,
 `/social/mensajes`, `/social/perfil` (el botón Crear de la barra no es pestaña: abre `/crear`, `ShellDestination.opens`).
-Pantallas sueltas: `/login`, `/social/actividad`, `/crear` (editor a pantalla completa, fuera del `PlayerHost`: sin barra ni mini reproductor), `/ajustes`, `/social/buscar`, `/social/perfil/editar`,
+Pantallas sueltas: `/login`, `/social/actividad`, `/crear` (editor a pantalla completa, fuera del `PlayerHost`: sin barra ni mini reproductor), `/ajustes` (+ `/ajustes/almacenamiento`), `/social/buscar`, `/social/perfil/editar`,
 `/social/u/:id` (+ `red?tab=`), `/social/p/:id`, `/social/lista/:id`, `/social/mensajes/:id`, `/historias/:index`.
 
 ## Otros archivos

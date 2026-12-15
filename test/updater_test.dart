@@ -87,11 +87,26 @@ void main() {
     expect(notes[1].text, 'álbumes');
   });
 
-  testWidgets('la ventana muestra los cambios de cada versión que falta', (
-    tester,
-  ) async {
+  test('varias versiones se juntan en un resumen, sin repetidos', () {
+    final notes = combinedNotes(
+      newerReleases([
+        rel('build-37', body: '- Corrección: chat\n- Mejora: Cristal'),
+        rel('build-36', body: '- Nuevo: letras\n- Corrección: Chat'),
+        rel('build-35', body: 'Merge de algo técnico'),
+      ], 33),
+    );
+    expect([for (final n in notes) n.text], ['letras', 'Cristal', 'chat']);
+  });
+
+  testWidgets('la ventana resume las versiones que faltan', (tester) async {
     final missed = newerReleases([
-      rel('build-36', body: '- Nuevo: nueva interfaz\n- Corrección: chat'),
+      rel(
+        'build-36',
+        body:
+            '- Nuevo: nueva interfaz\n- Nuevo: letras\n- Nuevo: álbumes\n'
+            '- Nuevo: karaoke\n- Nuevo: almacenamiento\n- Corrección: chat\n'
+            '- Mejora: Cristal',
+      ),
       rel('build-35', body: 'Tema de cristal'),
     ], 33);
     await tester.pumpWidget(
@@ -118,11 +133,21 @@ void main() {
 
     expect(find.text('Actualización disponible'), findsOneWidget);
     expect(find.text('Versión 36 disponible'), findsOneWidget);
-    expect(find.text('Versión 36'), findsOneWidget);
-    expect(find.text('Versión 35'), findsOneWidget);
+    // Al principio: solo 4 novedades y cuántas mejoras/correcciones hay.
     expect(find.text('Nuevas funciones'), findsOneWidget);
+    expect(find.text('• karaoke'), findsOneWidget);
+    expect(find.text('• almacenamiento'), findsNothing);
+    expect(find.text('Correcciones'), findsNothing);
+    expect(find.text('Y además 1 mejora y 1 corrección.'), findsOneWidget);
+    // La línea sin etiqueta de la versión vieja no aparece.
+    expect(find.text('• Tema de cristal'), findsNothing);
+
+    await tester.tap(find.text('Ver todos los cambios'));
+    await tester.pumpAndSettle();
+    expect(find.text('• almacenamiento'), findsOneWidget);
+    expect(find.text('Mejoras'), findsOneWidget);
     expect(find.text('Correcciones'), findsOneWidget);
-    expect(find.text('• Tema de cristal'), findsOneWidget);
+    expect(find.text('Ver todos los cambios'), findsNothing);
 
     await tester.tap(find.text('Más tarde'));
     await tester.pumpAndSettle();

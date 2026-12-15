@@ -212,16 +212,7 @@ class KaraokeController extends Notifier<KaraokeState> {
         );
       }
       await sink.close();
-      final path = tmp.path;
-      final out = root.path;
-      await Isolate.run(() {
-        final tar = BZip2Decoder().decodeBytes(File(path).readAsBytesSync());
-        for (final f in TarDecoder().decodeBytes(tar)) {
-          if (!f.isFile) continue;
-          final file = File('$out/${f.name}')..createSync(recursive: true);
-          file.writeAsBytesSync(f.content);
-        }
-      });
+      await _extractModel(tmp.path, root.path);
       state = state.copyWith(modelReady: true, modelProgress: () => null);
     } catch (_) {
       state = state.copyWith(modelProgress: () => null);
@@ -367,6 +358,40 @@ class KaraokeController extends Notifier<KaraokeState> {
     if (old != null) unawaited(_deleteLater(old));
   }
 
+  /// Mezcla que suena ahora (para no borrarla al vaciar la caché).
+  String? get mixPath => _mixPath;
+
+  /// Carpeta del karaoke (modelo + una carpeta por canción separada).
+  Future<Directory> folder() => _root();
+
+  /// Ruta de la carpeta del modelo.
+  Future<String> modelFolder() => _modelDir();
+
+  /// Borra las pistas separadas de una canción (por [karaokeKey]).
+  Future<void> removeTrack(String key) async {
+    final current = ref.read(playerProvider).current;
+    if (current != null && karaokeKey(current) == key) await disable();
+    final dir = Directory('${(await _root()).path}/$key');
+    if (await dir.exists()) await dir.delete(recursive: true);
+    state = state.copyWith(ready: {...state.ready}..remove(key));
+  }
+
+  /// Borra el modelo de IA (se vuelve a descargar al usar el karaoke).
+  Future<void> removeModel() async {
+    await disable();
+    final dir = Directory(await _modelDir());
+    if (await dir.exists()) await dir.delete(recursive: true);
+    state = state.copyWith(modelReady: false);
+  }
+
+  /// Borra todo lo del karaoke: modelo y canciones separadas.
+  Future<void> removeAll() async {
+    await disable();
+    final root = await _root();
+    if (await root.exists()) await root.delete(recursive: true);
+    state = state.copyWith(modelReady: false, ready: {});
+  }
+
   /// Si cambió la canción, el karaoke se apaga solo.
   void onTrackChanged(Track? t) {
     if (state.activeKey != null && t?.key != state.activeKey) {
@@ -377,3 +402,14 @@ class KaraokeController extends Notifier<KaraokeState> {
     }
   }
 }
+
+/// Descomprime el modelo en otro isolate. Es una función aparte para que al
+/// otro isolate solo vayan las dos rutas (no el controlador).
+Future<void> _extractModel(String path, String out) => Isolate.run(() {
+  final tar = BZip2Decoder().decodeBytes(File(path).readAsBytesSync());
+  for (final f in TarDecoder().decodeBytes(tar)) {
+    if (!f.isFile) continue;
+    final file = File('$out/${f.name}')..createSync(recursive: true);
+    file.writeAsBytesSync(f.content);
+  }
+});
