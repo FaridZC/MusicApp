@@ -61,10 +61,18 @@ en la web: Data API v3 + `youtube_player_iframe`). UI y textos en español.
 | `features/music/player/playback_engine.dart` (58) | Contrato `PlaybackEngine` (`showsVideo`, `problem`, `close` = detener y quitar notificación), `EngineStatus`, `RemoteControls` (siguiente/anterior y corazón de la notificación) |
 | `features/music/player/audio_engine.dart` (380) | `BackgroundAudio` (audio_service: segundo plano y notificación: anterior · play · siguiente · corazón; vista pequeña con índices 0-2 por EMUI; `onTaskRemoved`: al cerrar la app desde recientes se detiene), `AudioEngine` (just_audio, solo audio; archivo local si está descargada) |
 | `features/music/player/youtube_engine.dart` (135) | `YoutubeEngine` (IFrame, web); `UnsupportedEngine` (Windows/Linux) |
-| `features/music/player/player_controller.dart` (370) | `PlaybackState`, `LoopMode`, `PlayerController` / `playerProvider`: cola, aleatorio, repetir, temporizador, `syncFavorite`, `close` (cerrar el mini reproductor, sin aviso) |
+| `features/music/player/player_controller.dart` (370) | `PlaybackState`, `LoopMode`, `PlayerController` / `playerProvider`: cola, aleatorio, repetir, temporizador, `syncFavorite`, `reloadCurrent` (reabrir donde iba), `close` (cerrar el mini reproductor, sin aviso) |
 | `features/music/player/lyrics_screen.dart` (450) | `showLyrics`, `LyricsScreen` (botón Letra del reproductor): letra sincronizada tipo Apple Music (`_SyncedLyrics`: línea actual grande, las demás atenuadas/borrosas, se mueve sola, tocar = saltar), `_PlainLyrics`, `_Interlude`, `_Controls`; botón Compartir → `_SelectLines` (hasta 5 líneas) |
 | `features/music/player/lyrics_share.dart` (230) | `showShareLyrics` (ventana: Dentro de la app = historia con la tarjeta vía `/crear?tipo=historia` + `extra`; Aplicación externa = `share_plus`), `LyricsCard` (tarjeta 9:16, se guarda como PNG 1080 px) |
 | `features/music/player/player_ui.dart` (1300) | `PlayerHost` (animación abrir/cerrar con resorte y arrastre, portada que viaja; deslizar el mini hacia abajo lo cierra), `_AlbumArt`, `_ArtCarousel` (abierto del todo: portada deslizable con la cola, asoma la siguiente; `_QueueArt`), `closePlayer`, `MiniPlayer` (con X; cápsula de vidrio en Cristal), `FullPlayer` (se acomoda al alto de la pantalla; en Cristal: portada desenfocada de fondo `BlurredArtBackground` (también la usa la letra; `_PreBlurredArt`/`_preBlurredProvider`: se desenfoca una vez a 96 px y se guarda, no en cada fotograma), `artColorProvider`, también con Reducir transparencia en versión liviana; `_PlayButton` de vidrio), `showQueue`, `showSleepTimer` (`_SleepTimerSheet`, pastillas y anillo) |
+
+### Música: karaoke (solo Android ARM)
+| Archivo | Contenido |
+|---|---|
+| `features/music/karaoke/karaoke_controller.dart` (330) | `karaokeProvider` / `KaraokeController`: modelo Spleeter de sherpa-onnx (se descarga la 1.ª vez, ~35 MB), `prepare` (descarga → WAV (Kotlin) → separa voz/música → m4a, una vez por canción, solo descargadas), `enable`/`setVoice`/`disable` (mezcla en caché; `fileFor` la usa el motor de audio), se apaga al cambiar de canción; `KaraokeState`, `karaokeKey`, `supported` |
+| `features/music/karaoke/separator.dart` (330) | FFI a `libsherpa-onnx-c-api.so` (`Spleeter`), `separateFile` / `separateInBackground` (por trozos de 20 s con 1 s de cruce, en un isolate), `mixInBackground` |
+| `features/music/karaoke/wav.dart` (150) | `WavReader` / `WavWriter` (PCM 16 bits, por partes) |
+| `features/music/karaoke/karaoke_ui.dart` (300) | `KaraokeButton` (micrófono flotante en la letra), `KaraokeBar` (volumen de la voz), `openKaraoke` (aviso de rendimiento y batería, pedir descarga, preparar, encender/apagar) |
 
 ### Música: pantallas
 | Archivo | Contenido |
@@ -116,6 +124,8 @@ Pantallas sueltas: `/login`, `/social/actividad`, `/crear` (editor a pantalla co
 - `.github/dependabot.yml`: PR diario si hay versión nueva de `youtube_explode_dart` o de NewPipe Extractor.
 - `android/app/src/main/kotlin/.../NewPipeBridge.kt` + `SimpleDownloader.kt`: NewPipe Extractor (versión en `android/app/build.gradle.kts`): `streams`, `musicSearch` (canciones, artistas, álbumes), `suggestions`, `radio`, `albumTracks`, `artistAlbums` (pestaña Lanzamientos del canal).
 - `android/app/src/main/kotlin/.../MainActivity.kt`: Atrás en la pantalla principal manda la app a segundo plano (`popSystemNavigator`); al destruirse la pantalla (cerrar desde recientes) avisa por el canal `musicapp/app` (`closed`) para detener la música (EMUI no llama a `onTaskRemoved`).
+- `android/app/src/main/kotlin/.../KaraokeBridge.kt`: canal `musicapp/karaoke`: `decode` (m4a/webm → WAV 16 bits con MediaCodec) y `encode` (WAV → m4a AAC). El motor de IA viene de los paquetes `sherpa_onnx_android_arm64` / `_armeabi`.
+- `tool/karaoke_check.dart`: prueba manual de la separación en escritorio con la librería de sherpa-onnx para Linux.
 - `android/app/src/main/kotlin/.../CrashLog.kt`: guarda el error de un cierre inesperado (canal `musicapp/crash`).
 - `android/app/src/main/res/raw/keep.xml`: evita que al compilar se borren los íconos de la notificación (sin él, en Android 9 los botones no se ven). Íconos en PNG en `res/drawable-*dpi/ic_stat_music.png` e `ic_notif_favorite*.png` (no usar vectores: en EMUI de Huawei los íconos vectoriales en la notificación pueden cerrar la app).
 - `env.json` (no se sube): claves; ver README.

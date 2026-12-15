@@ -12,6 +12,8 @@ import '../data/artwork.dart';
 import '../data/lyrics.dart';
 import '../data/music_source.dart';
 import '../presentation/music_widgets.dart';
+import '../karaoke/karaoke_controller.dart';
+import '../karaoke/karaoke_ui.dart';
 import 'lyrics_share.dart';
 import 'player_controller.dart';
 import 'player_ui.dart';
@@ -119,7 +121,21 @@ class _LyricsScreenState extends ConsumerState<LyricsScreen> {
                     () => _selected = selected == null ? <int>{} : null,
                   ),
           ),
-          Expanded(child: body),
+          Expanded(
+            child: Stack(
+              children: [
+                Positioned.fill(child: body),
+                // Micrófono del karaoke, flotando abajo a la derecha.
+                if (selected == null && KaraokeController.supported)
+                  Positioned(
+                    right: 20,
+                    bottom: 12,
+                    child: KaraokeButton(track: track),
+                  ),
+              ],
+            ),
+          ),
+          if (selected == null) KaraokeBar(track: track),
           if (selected != null && found != null)
             _ShareBar(
               count: selected.length,

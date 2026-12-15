@@ -314,6 +314,18 @@ class PlayerController extends Notifier<PlaybackState> {
 
   // ───────── Interno ─────────
 
+  /// Vuelve a abrir la canción actual donde iba (p. ej. al encender el
+  /// karaoke, que cambia el archivo que suena).
+  Future<void> reloadCurrent() async {
+    final track = state.current;
+    if (track == null) return;
+    await _deps.engine.load(
+      track,
+      autoplay: state.isPlaying,
+      at: state.position,
+    );
+  }
+
   Future<void> _loadCurrent() async {
     final track = state.current;
     if (track == null) return;
