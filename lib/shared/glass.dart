@@ -5,7 +5,11 @@ import 'package:material_ui/material_ui.dart';
 /// Ajustes del estilo "Cristal" (tipo Liquid Glass), guardados en el tema.
 /// Sin esta extensión (o con [enabled] en false) todo se ve "Clásico".
 class GlassTheme extends ThemeExtension<GlassTheme> {
-  const GlassTheme({this.enabled = false, this.reduceTransparency = false});
+  const GlassTheme({
+    this.enabled = false,
+    this.reduceTransparency = false,
+    this.pureBlack = false,
+  });
 
   /// Estilo Cristal elegido en Ajustes > Estilo.
   final bool enabled;
@@ -14,6 +18,10 @@ class GlassTheme extends ThemeExtension<GlassTheme> {
   /// (más liviano para celulares antiguos).
   final bool reduceTransparency;
 
+  /// Negro puro (OLED) en modo oscuro: fondo negro total y vidrio oscuro.
+  /// Lo pone `AppPalette.toTheme`; no hace falta pasarlo a mano.
+  final bool pureBlack;
+
   /// Si hay que desenfocar lo que queda detrás.
   bool get blur => enabled && !reduceTransparency;
 
@@ -21,9 +29,14 @@ class GlassTheme extends ThemeExtension<GlassTheme> {
       Theme.of(context).extension<GlassTheme>() ?? const GlassTheme();
 
   @override
-  GlassTheme copyWith({bool? enabled, bool? reduceTransparency}) => GlassTheme(
+  GlassTheme copyWith({
+    bool? enabled,
+    bool? reduceTransparency,
+    bool? pureBlack,
+  }) => GlassTheme(
     enabled: enabled ?? this.enabled,
     reduceTransparency: reduceTransparency ?? this.reduceTransparency,
+    pureBlack: pureBlack ?? this.pureBlack,
   );
 
   @override
@@ -62,7 +75,8 @@ class GlassSurface extends StatelessWidget {
     final scheme = Theme.of(context).colorScheme;
     final dark = Theme.of(context).brightness == Brightness.dark;
     final solid = !glass.blur;
-    final base = scheme.surfaceContainer;
+    // En Negro puro el vidrio es negro translúcido (sigue el borde y el reflejo).
+    final base = glass.pureBlack ? Colors.black : scheme.surfaceContainer;
     final tint = solid
         ? Color.alphaBlend(scheme.primary.withValues(alpha: 0.06), base)
         : base.withValues(alpha: opacity);
@@ -310,7 +324,12 @@ class GlassBackdrop extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    if (!GlassTheme.of(context).enabled) return child;
+    final glass = GlassTheme.of(context);
+    if (!glass.enabled) return child;
+    // Negro puro: fondo negro total, sin manchas de color.
+    if (glass.pureBlack) {
+      return ColoredBox(color: Colors.black, child: child);
+    }
     final scheme = Theme.of(context).colorScheme;
     final dark = Theme.of(context).brightness == Brightness.dark;
     final a = dark ? 0.38 : 0.30;

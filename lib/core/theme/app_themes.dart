@@ -55,8 +55,13 @@ class AppPalette {
         : lightSurface;
     final text = dark ? darkText : lightText;
     final on = glass.enabled;
+    if (on && oled) glass = glass.copyWith(pureBlack: true);
     final rim = Colors.white.withValues(alpha: dark ? 0.14 : 0.6);
-    final glassCard = glass.reduceTransparency
+    final glassCard = oled
+        ? (glass.reduceTransparency
+              ? Color.alphaBlend(accent.withValues(alpha: 0.06), Colors.black)
+              : Colors.black.withValues(alpha: 0.55))
+        : glass.reduceTransparency
         ? Color.alphaBlend(accent.withValues(alpha: 0.06), surface)
         : surface.withValues(alpha: dark ? 0.55 : 0.6);
 

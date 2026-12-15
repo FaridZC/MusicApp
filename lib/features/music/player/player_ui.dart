@@ -537,10 +537,11 @@ class FullPlayer extends ConsumerWidget {
       child: TweenAnimationBuilder<Color?>(
         tween: ColorTween(end: tint ?? scheme.primary),
         duration: const Duration(milliseconds: 600),
-        builder: (context, color, child) => glassTheme.blur && art != null
+        builder: (context, color, child) => glassTheme.enabled && art != null
             ? _BlurredArtBackground(
                 url: art,
                 tint: color ?? scheme.primary,
+                cheap: !glassTheme.blur,
                 child: child!,
               )
             : DecoratedBox(
@@ -869,39 +870,48 @@ class _BlurredArtBackground extends StatelessWidget {
     required this.url,
     required this.tint,
     required this.child,
+    this.cheap = false,
   });
   final String url;
   final Color tint;
   final Widget child;
 
+  /// Con "Reducir transparencia": en vez de desenfocar en vivo, se estira una
+  /// versión diminuta de la portada (16 px), que ya se ve borrosa y no
+  /// cuesta nada dibujar.
+  final bool cheap;
+
   @override
   Widget build(BuildContext context) {
     final scheme = Theme.of(context).colorScheme;
     final dark = Theme.of(context).brightness == Brightness.dark;
+    final image = AnimatedSwitcher(
+      duration: const Duration(milliseconds: 600),
+      child: Image(
+        key: ValueKey((url, cheap)),
+        image: cheap
+            ? ResizeImage(artworkProvider(url, 120), width: 16, height: 16)
+            : artworkProvider(url, 120),
+        fit: BoxFit.cover,
+        width: double.infinity,
+        height: double.infinity,
+        filterQuality: FilterQuality.medium,
+        gaplessPlayback: true,
+        errorBuilder: (_, _, _) => ColoredBox(color: tint),
+      ),
+    );
     return Stack(
       fit: StackFit.expand,
       children: [
         ColoredBox(color: scheme.surface),
         // Se dibuja una vez y queda guardado (no se recalcula al animar).
         RepaintBoundary(
-          child: ImageFiltered(
-            imageFilter: ImageFilter.blur(sigmaX: 40, sigmaY: 40),
-            child: Transform.scale(
-              scale: 1.4,
-              child: AnimatedSwitcher(
-                duration: const Duration(milliseconds: 600),
-                child: Image(
-                  key: ValueKey(url),
-                  image: artworkProvider(url, 120),
-                  fit: BoxFit.cover,
-                  width: double.infinity,
-                  height: double.infinity,
-                  gaplessPlayback: true,
-                  errorBuilder: (_, _, _) => ColoredBox(color: tint),
+          child: cheap
+              ? Transform.scale(scale: 1.4, child: image)
+              : ImageFiltered(
+                  imageFilter: ImageFilter.blur(sigmaX: 40, sigmaY: 40),
+                  child: Transform.scale(scale: 1.4, child: image),
                 ),
-              ),
-            ),
-          ),
         ),
         DecoratedBox(
           decoration: BoxDecoration(

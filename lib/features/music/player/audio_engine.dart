@@ -85,6 +85,11 @@ class BackgroundAudio extends BaseAudioHandler with SeekHandler {
     await super.stop();
   }
 
+  /// La app se cerró por completo (deslizada desde recientes): se detiene la
+  /// música y se quita la notificación, en vez de seguir sonando sin app.
+  @override
+  Future<void> onTaskRemoved() => close();
+
   @override
   Future<void> skipToNext() async => _skips.add(1);
 
