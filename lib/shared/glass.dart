@@ -48,6 +48,23 @@ class GlassTheme extends ThemeExtension<GlassTheme> {
 /// [GlassSurface.backdropKey]).
 final bottomBarBackdrop = BackdropKey();
 
+/// Una clave por pantalla: los vidrios de una misma pantalla (botones de
+/// arriba, botones sueltos) comparten una sola captura de lo de atrás, y si
+/// tienen el mismo desenfoque, un solo desenfoque. En celulares de gama
+/// media cada captura aparte cuesta mucho en cada cuadro.
+final _routeBackdrops = Expando<BackdropKey>('glass');
+
+BackdropKey? _sharedBackdropOf(BuildContext context) {
+  // Dentro de otro vidrio (p. ej. un botón en una ventana de vidrio) se usa
+  // la clave nueva que ese vidrio da a lo suyo: así el botón desenfoca la
+  // ventana y no lo que había antes de ella.
+  final group = BackdropGroup.of(context);
+  if (group != null) return group.backdropKey;
+  final route = ModalRoute.of(context);
+  if (route == null) return null;
+  return _routeBackdrops[route] ??= BackdropKey();
+}
+
 /// Superficie de vidrio: desenfoca lo que hay detrás, lo tiñe con el color
 /// de la app y le pone un borde brillante con un reflejo suave arriba.
 ///
@@ -131,9 +148,10 @@ class GlassSurface extends StatelessWidget {
 
     if (!solid) {
       body = BackdropFilter(
-        backdropGroupKey: backdropKey,
+        backdropGroupKey: backdropKey ?? _sharedBackdropOf(context),
         filter: ImageFilter.blur(sigmaX: sigma, sigmaY: sigma),
-        child: body,
+        // Lo que va encima de este vidrio usa su propia captura.
+        child: _InnerBackdrop(child: body),
       );
     }
     body = circle
@@ -156,6 +174,24 @@ class GlassSurface extends StatelessWidget {
       child: body,
     );
   }
+}
+
+/// Da a lo que va encima de un vidrio una clave propia y fija (no una nueva
+/// en cada reconstrucción, que haría reconstruir a sus hijos).
+class _InnerBackdrop extends StatefulWidget {
+  const _InnerBackdrop({required this.child});
+  final Widget child;
+
+  @override
+  State<_InnerBackdrop> createState() => _InnerBackdropState();
+}
+
+class _InnerBackdropState extends State<_InnerBackdrop> {
+  final _key = BackdropKey();
+
+  @override
+  Widget build(BuildContext context) =>
+      BackdropGroup(backdropKey: _key, child: widget.child);
 }
 
 class _RimPainter extends CustomPainter {

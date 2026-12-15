@@ -1,6 +1,7 @@
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
+import 'package:music_app/core/router.dart';
 import 'package:music_app/core/theme/app_themes.dart';
 import 'package:music_app/features/music/data/music_providers.dart';
 import 'package:music_app/features/music/player/player_controller.dart';
@@ -243,6 +244,13 @@ void main() {
     final prefs = await SharedPreferences.getInstance();
     expect(prefs.getString('theme_mode'), 'dark');
     expect(prefs.getBool('pure_black'), isTrue);
+  });
+
+  test('el mini reproductor se esconde solo dentro de un chat', () {
+    expect(hidesMiniPlayer('/social/mensajes/abc'), isTrue);
+    expect(hidesMiniPlayer('/social/mensajes'), isFalse);
+    expect(hidesMiniPlayer('/social'), isFalse);
+    expect(hidesMiniPlayer('/musica'), isFalse);
   });
 
   test('Negro puro también funciona en estilo Cristal', () {

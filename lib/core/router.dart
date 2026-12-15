@@ -64,6 +64,11 @@ bool _hasNavBar(String path) =>
     path.startsWith('/musica/') ||
     const {'/social', '/social/mensajes', '/social/perfil'}.contains(path);
 
+/// Pantallas donde el minirreproductor taparía lo de abajo (la caja para
+/// escribir de un chat): ahí se esconde, pero la música sigue sonando.
+bool hidesMiniPlayer(String path) =>
+    RegExp(r'^/social/mensajes/[^/]+').hasMatch(path);
+
 final routerProvider = Provider<GoRouter>((ref) {
   final authRefresh = AppConfig.hasSupabase
       ? _StreamListenable(Supabase.instance.client.auth.onAuthStateChange)
@@ -116,7 +121,11 @@ final routerProvider = Provider<GoRouter>((ref) {
       ),
       ShellRoute(
         builder: (context, state, child) =>
-            PlayerHost(hasNavBar: _hasNavBar(state.uri.path), child: child),
+            PlayerHost(
+              hasNavBar: _hasNavBar(state.uri.path),
+              hideMini: hidesMiniPlayer(state.uri.path),
+              child: child,
+            ),
         routes: [
           _page('/ajustes', const SettingsScreen()),
           _page('/social/buscar', const PeopleSearchScreen()),
