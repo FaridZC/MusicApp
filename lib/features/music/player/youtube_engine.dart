@@ -134,7 +134,7 @@ class UnsupportedEngine implements PlaybackEngine {
   @override
   Stream<Duration> get duration => const Stream.empty();
   @override
-  Future<void> load(Track track, {bool autoplay = true}) async {}
+  Future<void> load(Track track, {bool autoplay = true, Duration? at}) async {}
   @override
   Future<void> play() async {}
   @override

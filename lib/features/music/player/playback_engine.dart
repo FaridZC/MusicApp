@@ -16,7 +16,7 @@ abstract class PlaybackEngine {
   /// Duración que informa el motor, por si la canción no la traía.
   Stream<Duration> get duration;
 
-  Future<void> load(Track track, {bool autoplay = true});
+  Future<void> load(Track track, {bool autoplay = true, Duration? at});
   Future<void> play();
   Future<void> pause();
   Future<void> seek(Duration position);

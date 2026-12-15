@@ -8,6 +8,7 @@ import 'package:shared_preferences/shared_preferences.dart';
 import '../../../core/config.dart';
 import '../../../core/messenger.dart';
 import '../../auth/auth_providers.dart';
+import '../karaoke/karaoke_controller.dart';
 import '../player/audio_engine.dart';
 import '../player/playback_engine.dart';
 import '../player/player_controller.dart';
@@ -249,7 +250,10 @@ final playbackEngineProvider = Provider<PlaybackEngine>((ref) {
     final engine = AudioEngine(
       background,
       source.audioLinks,
-      localFile: (t) => ref.read(downloadsProvider.notifier).localAudio(t),
+      // Karaoke encendido: suena la mezcla con la voz más baja.
+      localFile: (t) =>
+          ref.read(karaokeProvider.notifier).fileFor(t) ??
+          ref.read(downloadsProvider.notifier).localAudio(t),
       artworkFor: (t) => ref.read(trackArtworkProvider(t)),
     );
     ref.onDispose(engine.dispose);

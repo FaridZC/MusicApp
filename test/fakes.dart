@@ -47,7 +47,7 @@ class FakeEngine implements PlaybackEngine, RemoteControls {
   Stream<Duration> get duration => const Stream.empty();
 
   @override
-  Future<void> load(Track track, {bool autoplay = true}) async {
+  Future<void> load(Track track, {bool autoplay = true, Duration? at}) async {
     loaded.add(track);
     scheduleMicrotask(() => statusCtrl.add(EngineStatus.playing));
   }
