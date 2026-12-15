@@ -1,7 +1,10 @@
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
 
+import 'package:go_router/go_router.dart';
+
 import '../../core/config.dart';
+import '../music/data/download_repository.dart';
 import '../../core/updater.dart';
 import '../../shared/app_sheet.dart';
 import 'update_sheet.dart';
@@ -68,6 +71,14 @@ class SettingsScreen extends ConsumerWidget {
               label: 'Cuenta',
               subtitle: user?.email,
               onTap: () => _showAccount(context),
+            ),
+          if (ref.watch(downloadsSupportedProvider))
+            SheetAction(
+              index: i++,
+              icon: Icons.storage_rounded,
+              label: 'Almacenamiento',
+              subtitle: 'Descargas, karaoke y caché',
+              onTap: () => context.push('/ajustes/almacenamiento'),
             ),
           if (updatesSupported)
             SheetAction(
