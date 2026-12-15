@@ -10,6 +10,7 @@ import 'package:material_ui/material_ui.dart';
 import '../data/music_source.dart';
 import '../data/newpipe_streams.dart';
 import 'playback_engine.dart';
+import 'youtube_stream_source.dart';
 
 /// Servicio de Android que mantiene la música sonando en segundo plano y con
 /// la pantalla apagada, y muestra la notificación con los controles.
@@ -317,7 +318,7 @@ class AudioEngine implements PlaybackEngine, RemoteControls {
         try {
           await _player
               .setAudioSource(
-                AudioSource.uri(link.url, headers: link.headers),
+                youtubeAudioSource(link.url, headers: link.headers),
                 initialPosition: at,
               )
               .timeout(const Duration(seconds: 25));

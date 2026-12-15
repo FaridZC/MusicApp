@@ -290,13 +290,18 @@ Future<void> separateInBackground(
     if (m is double) onProgress?.call(m);
   });
   try {
-    final send = port.sendPort;
-    await Isolate.run(() => separateFile(job, onProgress: send.send));
+    await _separateIsolated(job, port.sendPort);
   } finally {
     await sub.cancel();
     port.close();
   }
 }
+
+// Aparte a propósito: lo que se manda al otro isolate es todo lo que la
+// función "ve". Dentro de [separateInBackground] también vería el aviso de
+// avance, que guarda el controlador entero y no se puede mandar.
+Future<void> _separateIsolated(SeparationJob job, SendPort send) =>
+    Isolate.run(() => separateFile(job, onProgress: send.send));
 
 /// Mezcla la voz ([vocalsWav]) a un volumen [voice] (0-1) con la música
 /// ([musicWav]) y lo guarda en [out]. Corre en otro isolate.
