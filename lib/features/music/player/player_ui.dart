@@ -314,20 +314,23 @@ class _PlayerHostState extends ConsumerState<PlayerHost>
                           ignoring: !carousel,
                           child: carousel
                               ? _ArtCarousel(side: full.width, width: panelW)
-                              : Opacity(
-                                  opacity: 1 - _drop.value,
-                                  child: video
-                                      ? ClipRRect(
-                                          borderRadius: BorderRadius.circular(
-                                            lerpDouble(8, 16, t)!,
+                              : _HideWithMini(
+                                  hidden: widget.hideMini && _open.value == 0,
+                                  child: Opacity(
+                                    opacity: 1 - _drop.value,
+                                    child: video
+                                        ? ClipRRect(
+                                            borderRadius: BorderRadius.circular(
+                                              lerpDouble(8, 16, t)!,
+                                            ),
+                                            child: child,
+                                          )
+                                        : _AlbumArt(
+                                            track: track,
+                                            radius: lerpDouble(8, 16, t)!,
+                                            openness: _open.value,
                                           ),
-                                          child: child,
-                                        )
-                                      : _AlbumArt(
-                                          track: track,
-                                          radius: lerpDouble(8, 16, t)!,
-                                          openness: _open.value,
-                                        ),
+                                  ),
                                 ),
                         ),
                       ),
@@ -341,6 +344,27 @@ class _PlayerHostState extends ConsumerState<PlayerHost>
       ),
     );
   }
+}
+
+/// Se va con el minirreproductor cuando este se esconde (p. ej. en un chat):
+/// baja y se desvanece igual que él.
+class _HideWithMini extends StatelessWidget {
+  const _HideWithMini({required this.hidden, required this.child});
+  final bool hidden;
+  final Widget child;
+
+  @override
+  Widget build(BuildContext context) => AnimatedSlide(
+    // La portada mide menos que el mini: baja más para salir igual.
+    offset: Offset(0, hidden ? 2.4 : 0),
+    duration: const Duration(milliseconds: 220),
+    curve: Curves.easeOutCubic,
+    child: AnimatedOpacity(
+      opacity: hidden ? 0 : 1,
+      duration: const Duration(milliseconds: 180),
+      child: child,
+    ),
+  );
 }
 
 /// Portada del álbum que viaja entre el minirreproductor y la pantalla

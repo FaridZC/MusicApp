@@ -158,6 +158,33 @@ void main() {
     expect(find.byType(SnackBar), findsNothing);
   });
 
+  testWidgets('en un chat se esconden el mini y su portada', (tester) async {
+    await tester.pumpWidget(app());
+    await tester.pumpAndSettle();
+    final container = ProviderScope.containerOf(
+      tester.element(find.byType(MusicApp)),
+    );
+    await container.read(playerProvider.notifier).playTracks([track('a')]);
+    await tester.pumpAndSettle();
+
+    double opacityOf(Finder f) => tester
+        .widgetList<AnimatedOpacity>(
+          find.ancestor(of: f, matching: find.byType(AnimatedOpacity)),
+        )
+        .first
+        .opacity;
+    final art = find.byWidgetPredicate(
+      (w) => w.runtimeType.toString() == '_AlbumArt',
+    );
+    expect(opacityOf(find.byType(MiniPlayer)), 1);
+    expect(opacityOf(art), 1);
+
+    container.read(routerProvider).go('/social/mensajes/abc');
+    await tester.pumpAndSettle();
+    expect(opacityOf(find.byType(MiniPlayer)), 0);
+    expect(opacityOf(art), 0);
+  });
+
   testWidgets('deslizar el mini reproductor hacia abajo lo cierra', (
     tester,
   ) async {
