@@ -44,6 +44,10 @@ class GlassTheme extends ThemeExtension<GlassTheme> {
       t < 0.5 ? this : (other ?? this);
 }
 
+/// Clave compartida por la barra inferior y el mini reproductor (ver
+/// [GlassSurface.backdropKey]).
+final bottomBarBackdrop = BackdropKey();
+
 /// Superficie de vidrio: desenfoca lo que hay detrás, lo tiñe con el color
 /// de la app y le pone un borde brillante con un reflejo suave arriba.
 ///
@@ -58,7 +62,13 @@ class GlassSurface extends StatelessWidget {
     this.opacity = 0.55,
     this.sigma = 22,
     this.shadow = true,
+    this.backdropKey,
   });
+
+  /// Vidrios que no se tapan entre sí y se dibujan uno tras otro (la barra
+  /// de abajo y el mini reproductor) comparten la captura de lo de atrás y
+  /// un solo desenfoque, en vez de hacer cada uno el suyo.
+  final BackdropKey? backdropKey;
 
   final Widget child;
   final BorderRadius borderRadius;
@@ -121,6 +131,7 @@ class GlassSurface extends StatelessWidget {
 
     if (!solid) {
       body = BackdropFilter(
+        backdropGroupKey: backdropKey,
         filter: ImageFilter.blur(sigmaX: sigma, sigmaY: sigma),
         child: body,
       );

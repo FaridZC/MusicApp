@@ -1,4 +1,6 @@
 import 'dart:math';
+import 'dart:async';
+import 'dart:ui' as ui;
 import 'dart:ui' show ImageFilter, lerpDouble;
 
 import 'package:flutter/physics.dart';
@@ -627,6 +629,7 @@ class MiniPlayer extends ConsumerWidget {
       return GlassSurface(
         borderRadius: BorderRadius.circular(24),
         opacity: 0.5,
+        backdropKey: bottomBarBackdrop,
         child: Material(type: MaterialType.transparency, child: body),
       );
     }
@@ -1068,33 +1071,36 @@ class BlurredArtBackground extends StatelessWidget {
   Widget build(BuildContext context) {
     final scheme = Theme.of(context).colorScheme;
     final dark = Theme.of(context).brightness == Brightness.dark;
-    final image = AnimatedSwitcher(
-      duration: const Duration(milliseconds: 600),
-      child: Image(
-        key: ValueKey((url, cheap)),
-        image: cheap
-            ? ResizeImage(artworkProvider(url, 120), width: 16, height: 16)
-            : artworkProvider(url, 120),
-        fit: BoxFit.cover,
-        width: double.infinity,
-        height: double.infinity,
-        filterQuality: FilterQuality.medium,
-        gaplessPlayback: true,
-        errorBuilder: (_, _, _) => ColoredBox(color: tint),
-      ),
+    // Versión liviana: la portada diminuta (16 px) estirada ya se ve
+    // borrosa. Es lo que se usa con Reducir transparencia y, con Cristal,
+    // mientras se prepara la versión desenfocada de verdad.
+    final tiny = Image(
+      image: ResizeImage(artworkProvider(url, 120), width: 16, height: 16),
+      fit: BoxFit.cover,
+      width: double.infinity,
+      height: double.infinity,
+      filterQuality: FilterQuality.medium,
+      gaplessPlayback: true,
+      errorBuilder: (_, _, _) => ColoredBox(color: tint),
     );
     return Stack(
       fit: StackFit.expand,
       children: [
         ColoredBox(color: scheme.surface),
-        // Se dibuja una vez y queda guardado (no se recalcula al animar).
         RepaintBoundary(
-          child: cheap
-              ? Transform.scale(scale: 1.4, child: image)
-              : ImageFiltered(
-                  imageFilter: ImageFilter.blur(sigmaX: 40, sigmaY: 40),
-                  child: Transform.scale(scale: 1.4, child: image),
-                ),
+          child: Transform.scale(
+            scale: 1.4,
+            child: AnimatedSwitcher(
+              duration: const Duration(milliseconds: 600),
+              child: cheap
+                  ? KeyedSubtree(key: ValueKey(('tiny', url)), child: tiny)
+                  : _PreBlurredArt(
+                      key: ValueKey(('blur', url)),
+                      url: url,
+                      placeholder: tiny,
+                    ),
+            ),
+          ),
         ),
         DecoratedBox(
           decoration: BoxDecoration(
@@ -1113,6 +1119,103 @@ class BlurredArtBackground extends StatelessWidget {
       ],
     );
   }
+}
+
+/// Portada desenfocada una sola vez, en pequeño, y guardada como imagen.
+///
+/// Antes el desenfoque fuerte (sigma 40) se calculaba en cada fotograma
+/// sobre toda la pantalla, lo que en celulares de gama media y baja hacía
+/// ir lento el reproductor. El resultado se ve igual: un desenfoque así de
+/// fuerte no tiene detalles, así que hacerlo sobre 96 px y estirarlo no
+/// cambia nada a la vista.
+class _PreBlurredArt extends StatelessWidget {
+  const _PreBlurredArt({
+    super.key,
+    required this.url,
+    required this.placeholder,
+  });
+  final String url;
+  final Widget placeholder;
+
+  @override
+  Widget build(BuildContext context) {
+    return LayoutBuilder(
+      builder: (context, box) {
+        final longest = max(box.maxWidth, box.maxHeight);
+        // Misma fuerza que sigma 40 en pantalla, medida en la imagen chica
+        // (que se estira a "longest" y luego 1.4 veces).
+        final sigma = longest.isFinite && longest > 0
+            ? (40 * _blurSide / (longest * 1.4) * 2).round() / 2
+            : 3.0;
+        return Consumer(
+          builder: (context, ref, _) {
+            final image = ref.watch(_preBlurredProvider((url, sigma))).value;
+            if (image == null) return placeholder;
+            return RawImage(
+              image: image,
+              fit: BoxFit.cover,
+              width: double.infinity,
+              height: double.infinity,
+              filterQuality: FilterQuality.medium,
+            );
+          },
+        );
+      },
+    );
+  }
+}
+
+/// Lado de la imagen desenfocada guardada.
+const _blurSide = 96;
+
+final _preBlurredProvider = FutureProvider.family<ui.Image?, (String, double)>((
+  ref,
+  key,
+) async {
+  final (url, sigma) = key;
+  final source = await _decode(artworkProvider(url, 120));
+  if (source == null) return null;
+  const side = _blurSide;
+  final recorder = ui.PictureRecorder();
+  final canvas = Canvas(recorder);
+  final dst = Rect.fromLTWH(0, 0, side.toDouble(), side.toDouble());
+  canvas.drawImageRect(
+    source,
+    Rect.fromLTWH(0, 0, source.width.toDouble(), source.height.toDouble()),
+    dst,
+    Paint()
+      ..filterQuality = FilterQuality.medium
+      ..imageFilter = ImageFilter.blur(
+        sigmaX: sigma,
+        sigmaY: sigma,
+        tileMode: TileMode.clamp,
+      ),
+  );
+  final picture = recorder.endRecording();
+  final blurred = await picture.toImage(side, side);
+  picture.dispose();
+  ref.onDispose(blurred.dispose);
+  return blurred;
+});
+
+/// Carga una imagen y devuelve su `ui.Image` (null si falla).
+Future<ui.Image?> _decode(ImageProvider provider) {
+  final done = Completer<ui.Image?>();
+  final stream = provider.resolve(ImageConfiguration.empty);
+  late final ImageStreamListener listener;
+  listener = ImageStreamListener(
+    (info, _) {
+      if (!done.isCompleted) done.complete(info.image.clone());
+      info.dispose();
+      stream.removeListener(listener);
+    },
+    onError: (_, _) {
+      if (!done.isCompleted) done.complete(null);
+      stream.removeListener(listener);
+    },
+  );
+  stream.addListener(listener);
+  return done.future;
 }
 
 /// Botón grande de reproducir. En Cristal es un círculo de vidrio con un
