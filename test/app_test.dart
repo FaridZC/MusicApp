@@ -1,6 +1,7 @@
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
+import 'package:music_app/core/theme/app_themes.dart';
 import 'package:music_app/features/music/data/music_providers.dart';
 import 'package:music_app/features/music/player/player_controller.dart';
 import 'package:music_app/features/music/player/player_ui.dart';
@@ -97,6 +98,45 @@ void main() {
     await tester.tap(find.byTooltip('Siguiente').last);
     await tester.pumpAndSettle();
     expect(container.read(playerProvider).current, track('b'));
+  });
+
+  testWidgets('deslizar la portada cambia de canción y el carrusel sigue', (
+    tester,
+  ) async {
+    await tester.pumpWidget(app());
+    await tester.pumpAndSettle();
+    final container = ProviderScope.containerOf(
+      tester.element(find.byType(MusicApp)),
+    );
+    final player = container.read(playerProvider.notifier);
+    await player.playTracks([track('a'), track('b'), track('c')]);
+    await tester.pumpAndSettle();
+    await tester.tap(find.byType(MiniPlayer));
+    await tester.pumpAndSettle();
+
+    final carousel = find.byKey(const ValueKey('carrusel-portadas'));
+    expect(carousel, findsOneWidget);
+
+    // A la izquierda: la siguiente.
+    await tester.drag(carousel, const Offset(-120, 0));
+    await tester.pumpAndSettle();
+    expect(container.read(playerProvider).current, track('b'));
+
+    // A la derecha: vuelve a la anterior.
+    await tester.drag(carousel, const Offset(120, 0));
+    await tester.pumpAndSettle();
+    expect(container.read(playerProvider).current, track('a'));
+
+    // Con el botón Siguiente, el carrusel se mueve solo.
+    await tester.tap(find.byTooltip('Siguiente').last);
+    await tester.pumpAndSettle();
+    final pages = tester.widget<PageView>(carousel).controller!;
+    expect(pages.page, 1);
+
+    // Deslizar la portada hacia abajo sigue cerrando el reproductor.
+    await tester.fling(carousel, const Offset(0, 500), 1500);
+    await tester.pumpAndSettle();
+    expect(container.read(playerProvider).expanded, isFalse);
   });
 
   testWidgets('el mini reproductor se cierra con la X, sin aviso', (
@@ -203,6 +243,27 @@ void main() {
     final prefs = await SharedPreferences.getInstance();
     expect(prefs.getString('theme_mode'), 'dark');
     expect(prefs.getBool('pure_black'), isTrue);
+  });
+
+  test('Negro puro también funciona en estilo Cristal', () {
+    final theme = appPalettes.first.toTheme(
+      Brightness.dark,
+      pureBlack: true,
+      glass: const GlassTheme(enabled: true),
+    );
+    final glass = theme.extension<GlassTheme>()!;
+    expect(glass.pureBlack, isTrue);
+    expect(theme.colorScheme.surface, const Color(0xFF000000));
+    // Las tarjetas son vidrio negro translúcido, no gris.
+    expect(theme.cardTheme.color, Colors.black.withValues(alpha: 0.55));
+
+    // En claro no hay negro puro aunque esté marcado.
+    final light = appPalettes.first.toTheme(
+      Brightness.light,
+      pureBlack: true,
+      glass: const GlassTheme(enabled: true),
+    );
+    expect(light.extension<GlassTheme>()!.pureBlack, isFalse);
   });
 
   testWidgets('estilo Cristal: vidrio en la barra, el reproductor y Ajustes', (
