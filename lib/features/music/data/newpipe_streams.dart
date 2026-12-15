@@ -51,7 +51,8 @@ class NewPipeStreams {
     return set;
   }
 
-  /// Busca en YouTube Music. [filter]: `music_songs` o `music_artists`.
+  /// Busca en YouTube Music. [filter]: `music_songs`, `music_artists` o
+  /// `music_albums` (álbumes: `type` 'album', `title`, `artist`, `count`).
   /// Cada resultado trae `type` ('song' o 'artist'), `id`, `thumb` y, según
   /// el tipo, `title`, `artist`, `duration` (segundos) o `name`.
   Future<List<Map<String, dynamic>>> musicSearch(
@@ -76,6 +77,22 @@ class NewPipeStreams {
   /// "Radio" de YouTube Music: canciones parecidas a [videoId].
   Future<List<Map<String, dynamic>>> radio(String videoId) async {
     final raw = await _channel.invokeListMethod<Map>('radio', {'id': videoId});
+    return [for (final m in raw ?? const <Map>[]) m.cast<String, dynamic>()];
+  }
+
+  /// Canciones de un álbum ([albumId] = id de la lista "OLAK5uy_…").
+  Future<List<Map<String, dynamic>>> albumTracks(String albumId) async {
+    final raw = await _channel.invokeListMethod<Map>('albumTracks', {
+      'id': albumId,
+    });
+    return [for (final m in raw ?? const <Map>[]) m.cast<String, dynamic>()];
+  }
+
+  /// Álbumes, EP y sencillos de un artista (canal "UC…").
+  Future<List<Map<String, dynamic>>> artistAlbums(String channelId) async {
+    final raw = await _channel.invokeListMethod<Map>('artistAlbums', {
+      'id': channelId,
+    });
     return [for (final m in raw ?? const <Map>[]) m.cast<String, dynamic>()];
   }
 

@@ -180,6 +180,61 @@ final artistTracksProvider =
       return (source as ArtistCatalog).artistTracks(artist.$1, name: artist.$2);
     });
 
+/// Fuente de álbumes, si la de ahora los tiene en este dispositivo.
+AlbumCatalog? _albumCatalog(Ref ref) {
+  final source = ref.watch(musicSourceProvider);
+  if (source is! AlbumCatalog) return null;
+  final catalog = source as AlbumCatalog;
+  return catalog.supportsAlbums ? catalog : null;
+}
+
+/// Si hay álbumes (en Android): muestra "Ir al álbum" y las secciones.
+final albumsSupportedProvider = Provider<bool>(
+  (ref) => _albumCatalog(ref) != null,
+);
+
+/// Álbumes que coinciden con lo que se busca (sección "Álbumes").
+final albumResultsProvider = FutureProvider<List<Album>>((ref) async {
+  final query = ref.watch(searchQueryProvider);
+  final catalog = _albumCatalog(ref);
+  if (catalog == null || query.trim().isEmpty) return const [];
+  try {
+    return await catalog.searchAlbums(query);
+  } catch (_) {
+    return const [];
+  }
+});
+
+/// Álbumes de un artista (fila en su perfil).
+final artistAlbumsProvider = FutureProvider.family<List<Album>, String>((
+  ref,
+  artistId,
+) async {
+  final catalog = _albumCatalog(ref);
+  if (catalog == null) return const [];
+  try {
+    return await catalog.artistAlbums(artistId);
+  } catch (_) {
+    return const [];
+  }
+});
+
+final albumTracksProvider = FutureProvider.family<List<Track>, Album>((
+  ref,
+  album,
+) {
+  final catalog = _albumCatalog(ref);
+  if (catalog == null) return const <Track>[];
+  return catalog.albumTracks(album);
+});
+
+/// El álbum de una canción ("Ir al álbum").
+final albumOfProvider = FutureProvider.family<Album?, Track>((ref, track) {
+  final catalog = _albumCatalog(ref);
+  if (catalog == null) return null;
+  return catalog.albumOf(track);
+});
+
 final libraryRepositoryProvider = Provider<LibraryRepository>((ref) {
   if (!AppConfig.hasSupabase) return LocalLibraryRepository();
   ref.watch(currentUserProvider); // nuevo repositorio al cambiar de cuenta

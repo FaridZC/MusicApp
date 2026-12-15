@@ -106,3 +106,24 @@ class FakeSource implements MusicSource {
   Future<List<Track>> related(Track track, {int limit = 20}) async =>
       relatedTracks;
 }
+
+/// Fuente con álbumes (como YouTube Music en Android).
+class FakeAlbumSource extends FakeSource implements AlbumCatalog {
+  FakeAlbumSource({super.top, required this.album, required this.albumSongs});
+  final Album album;
+  final List<Track> albumSongs;
+
+  @override
+  bool get supportsAlbums => true;
+  @override
+  Future<List<Album>> searchAlbums(String query, {int limit = 8}) async => [
+    album,
+  ];
+  @override
+  Future<List<Album>> artistAlbums(String artistId) async => [album];
+  @override
+  Future<List<Track>> albumTracks(Album album) async => albumSongs;
+  @override
+  Future<Album?> albumOf(Track track) async =>
+      albumSongs.contains(track) ? album : null;
+}
