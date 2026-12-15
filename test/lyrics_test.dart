@@ -8,6 +8,8 @@ import 'package:music_app/features/music/data/lyrics.dart';
 import 'package:music_app/features/music/data/music_providers.dart';
 import 'package:music_app/features/music/data/music_source.dart';
 import 'package:music_app/features/music/player/lyrics_screen.dart';
+import 'package:music_app/features/music/player/lyrics_share.dart';
+import 'package:music_app/features/social/presentation/create_screen.dart';
 import 'package:music_app/features/music/player/player_controller.dart';
 import 'package:music_app/features/social/data/social_providers.dart';
 import 'package:music_app/main.dart';
@@ -128,6 +130,55 @@ void main() {
     await tester.pumpAndSettle();
     expect(container.read(playerProvider).position, const Duration(seconds: 5));
 
+    // Compartir: se eligen líneas y se arma la tarjeta.
+    await tester.tap(find.byTooltip('Compartir letra'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Segunda línea'));
+    await tester.pump();
+    await tester.tap(find.text('Compartir (1/5)'));
+    await tester.pumpAndSettle();
+    expect(find.byType(LyricsCard), findsOneWidget);
+    expect(find.text('Aplicación externa'), findsOneWidget);
+    // La tarjeta se convierte en imagen (trabajo real, fuera del reloj falso).
+    await tester.tap(find.text('Dentro de la app'));
+    for (var i = 0; i < 20; i++) {
+      await tester.runAsync(
+        () => Future<void>.delayed(const Duration(milliseconds: 50)),
+      );
+      await tester.pump(const Duration(milliseconds: 100));
+      if (find.byType(CreatePostScreen).evaluate().isNotEmpty) break;
+    }
+    await tester.pump(const Duration(milliseconds: 500));
+    final create = tester.widget<CreatePostScreen>(
+      find.byType(CreatePostScreen),
+    );
+    expect(create.startWithStory, isTrue);
+    expect(create.initialImage?.ext, 'png');
+    expect(create.initialImage!.bytes, isNotEmpty);
+  });
+
+  testWidgets('se puede cerrar la letra', (tester) async {
+    await tester.pumpWidget(
+      ProviderScope(
+        overrides: [
+          playbackEngineProvider.overrideWithValue(FakeEngine()),
+          musicSourceProvider.overrideWithValue(FakeSource(top: [song])),
+          socialRepositoryProvider.overrideWithValue(FakeSocialRepository()),
+          lyricsProvider.overrideWith((ref, t) async => null),
+        ],
+        child: const MusicApp(),
+      ),
+    );
+    await tester.pumpAndSettle();
+    final container = ProviderScope.containerOf(
+      tester.element(find.byType(MusicApp)),
+    );
+    await container.read(playerProvider.notifier).playTracks([song]);
+    container.read(playerProvider.notifier).expand();
+    await tester.pumpAndSettle();
+    await tester.tap(find.byTooltip('Letra'));
+    await tester.pumpAndSettle();
+    expect(find.text('Letra no disponible'), findsOneWidget);
     await tester.tap(find.byTooltip('Cerrar letra'));
     await tester.pumpAndSettle();
     expect(find.byType(LyricsScreen), findsNothing);

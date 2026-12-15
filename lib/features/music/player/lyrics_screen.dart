@@ -6,11 +6,13 @@ import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
 
+import '../../../core/messenger.dart';
 import '../../../shared/glass.dart';
 import '../data/artwork.dart';
 import '../data/lyrics.dart';
 import '../data/music_source.dart';
 import '../presentation/music_widgets.dart';
+import 'lyrics_share.dart';
 import 'player_controller.dart';
 import 'player_ui.dart';
 
@@ -47,11 +49,32 @@ Future<void> showLyrics(BuildContext context) {
 /// Letra a pantalla completa, con la portada difuminada de fondo. Si la
 /// letra trae tiempos, la línea que suena se ilumina y la lista se mueve
 /// sola, como en Apple Music. Tocar una línea salta a esa parte.
-class LyricsScreen extends ConsumerWidget {
+class LyricsScreen extends ConsumerStatefulWidget {
   const LyricsScreen({super.key});
 
   @override
-  Widget build(BuildContext context, WidgetRef ref) {
+  ConsumerState<LyricsScreen> createState() => _LyricsScreenState();
+}
+
+class _LyricsScreenState extends ConsumerState<LyricsScreen> {
+  /// Líneas elegidas para compartir (null = no se está eligiendo).
+  Set<int>? _selected;
+
+  void _toggle(int i) {
+    final selected = _selected!;
+    setState(() {
+      if (selected.contains(i)) {
+        selected.remove(i);
+      } else if (selected.length < maxShareLines) {
+        selected.add(i);
+      } else {
+        showAppMessage('Puedes elegir hasta $maxShareLines líneas');
+      }
+    });
+  }
+
+  @override
+  Widget build(BuildContext context) {
     final track = ref.watch(playerProvider.select((s) => s.current));
     if (track == null) {
       // Se cerró el reproductor: no hay nada que mostrar.
@@ -65,8 +88,15 @@ class LyricsScreen extends ConsumerWidget {
     final art = ref.watch(trackArtworkProvider(track));
     final tint = art == null ? null : ref.watch(artColorProvider(art)).value;
     final lyrics = ref.watch(lyricsProvider(track));
+    final found = lyrics.value;
+    final selected = _selected;
 
     final Widget body = switch (lyrics) {
+      AsyncData(value: final l?) when selected != null => _SelectLines(
+        lyrics: l,
+        selected: selected,
+        onToggle: _toggle,
+      ),
       AsyncData(value: final l?) when l.synced => _SyncedLyrics(
         key: ValueKey(track.key),
         lyrics: l,
@@ -79,9 +109,32 @@ class LyricsScreen extends ConsumerWidget {
     final content = SafeArea(
       child: Column(
         children: [
-          _Header(track: track, artUrl: art),
+          _Header(
+            track: track,
+            artUrl: art,
+            sharing: selected != null,
+            onShare: found == null
+                ? null
+                : () => setState(
+                    () => _selected = selected == null ? <int>{} : null,
+                  ),
+          ),
           Expanded(child: body),
-          const _Controls(),
+          if (selected != null && found != null)
+            _ShareBar(
+              count: selected.length,
+              onShare: selected.isEmpty
+                  ? null
+                  : () {
+                      final lines = [
+                        for (final i in selected.toList()..sort())
+                          found.lines[i].text,
+                      ];
+                      showShareLyrics(context, track: track, lines: lines);
+                    },
+            )
+          else
+            const _Controls(),
         ],
       ),
     );
@@ -100,10 +153,104 @@ class LyricsScreen extends ConsumerWidget {
   }
 }
 
+/// Elegir líneas para la tarjeta: toca para marcar (hasta 5).
+class _SelectLines extends StatelessWidget {
+  const _SelectLines({
+    required this.lyrics,
+    required this.selected,
+    required this.onToggle,
+  });
+  final Lyrics lyrics;
+  final Set<int> selected;
+  final ValueChanged<int> onToggle;
+
+  @override
+  Widget build(BuildContext context) {
+    final scheme = Theme.of(context).colorScheme;
+    final text = Theme.of(context).textTheme;
+    final lines = lyrics.lines;
+    return ListView(
+      padding: const EdgeInsets.fromLTRB(16, 8, 16, 32),
+      children: [
+        Padding(
+          padding: const EdgeInsets.fromLTRB(8, 0, 8, 12),
+          child: Text(
+            'Toca las líneas que quieres compartir (hasta $maxShareLines).',
+            style: text.bodyMedium?.copyWith(color: scheme.onSurfaceVariant),
+          ),
+        ),
+        for (var i = 0; i < lines.length; i++)
+          if (lines[i].text.isNotEmpty)
+            Padding(
+              padding: const EdgeInsets.symmetric(vertical: 2),
+              child: Material(
+                color: selected.contains(i)
+                    ? scheme.primary.withValues(alpha: 0.28)
+                    : Colors.transparent,
+                borderRadius: BorderRadius.circular(14),
+                child: InkWell(
+                  borderRadius: BorderRadius.circular(14),
+                  onTap: () => onToggle(i),
+                  child: Padding(
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: 10,
+                      vertical: 8,
+                    ),
+                    child: AnimatedOpacity(
+                      duration: const Duration(milliseconds: 200),
+                      opacity: selected.contains(i) ? 1 : 0.6,
+                      child: Text(
+                        lines[i].text,
+                        style: text.titleLarge?.copyWith(
+                          fontWeight: FontWeight.w800,
+                        ),
+                      ),
+                    ),
+                  ),
+                ),
+              ),
+            ),
+      ],
+    );
+  }
+}
+
+class _ShareBar extends StatelessWidget {
+  const _ShareBar({required this.count, required this.onShare});
+  final int count;
+  final VoidCallback? onShare;
+
+  @override
+  Widget build(BuildContext context) {
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(24, 8, 24, 16),
+      child: SizedBox(
+        width: double.infinity,
+        child: FilledButton.icon(
+          icon: const Icon(Icons.ios_share),
+          label: Text(
+            count == 0 ? 'Elige líneas' : 'Compartir ($count/$maxShareLines)',
+          ),
+          onPressed: onShare,
+        ),
+      ),
+    );
+  }
+}
+
 class _Header extends StatelessWidget {
-  const _Header({required this.track, required this.artUrl});
+  const _Header({
+    required this.track,
+    required this.artUrl,
+    required this.sharing,
+    required this.onShare,
+  });
   final Track track;
   final String? artUrl;
+
+  /// Eligiendo líneas para compartir.
+  final bool sharing;
+  final VoidCallback? onShare;
 
   @override
   Widget build(BuildContext context) {
@@ -138,6 +285,13 @@ class _Header extends StatelessWidget {
               ],
             ),
           ),
+          if (onShare != null)
+            GlassIconButton(
+              tooltip: sharing ? 'Cancelar' : 'Compartir letra',
+              icon: Icon(sharing ? Icons.close_rounded : Icons.ios_share),
+              onPressed: onShare,
+            ),
+          const SizedBox(width: 4),
           GlassIconButton(
             tooltip: 'Cerrar letra',
             iconSize: 30,

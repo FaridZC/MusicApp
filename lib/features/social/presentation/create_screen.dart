@@ -24,8 +24,15 @@ const storyColors = [
 ];
 
 class CreatePostScreen extends ConsumerStatefulWidget {
-  const CreatePostScreen({super.key, this.startWithStory = false});
+  const CreatePostScreen({
+    super.key,
+    this.startWithStory = false,
+    this.initialImage,
+  });
   final bool startWithStory;
+
+  /// Imagen ya lista (p. ej. la tarjeta de una letra para compartir).
+  final PickedImage? initialImage;
 
   @override
   ConsumerState<CreatePostScreen> createState() => _CreatePostScreenState();
@@ -33,7 +40,7 @@ class CreatePostScreen extends ConsumerStatefulWidget {
 
 class _CreatePostScreenState extends ConsumerState<CreatePostScreen> {
   late _Kind _kind = widget.startWithStory ? _Kind.story : _Kind.post;
-  PickedImage? _image;
+  late PickedImage? _image = widget.initialImage;
   String _color = storyColors.first;
   Track? _track;
   final _caption = TextEditingController();
