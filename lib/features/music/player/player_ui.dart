@@ -25,6 +25,11 @@ const _navBarHeight = 68.0;
 /// baja, se achica la portada antes que apretar los botones.
 const _fullPlayerChrome = 56.0 + 16 + 360;
 
+/// Margen a cada lado de la portada en el reproductor completo, y espacio
+/// entre portadas del carrusel: lo que sobra deja asomar la siguiente.
+const _artMargin = 32.0;
+const _artGap = 12.0;
+
 /// Resorte de abrir y cerrar el reproductor.
 const _spring = SpringDescription(mass: 1, stiffness: 240, damping: 25);
 
@@ -154,7 +159,10 @@ class _PlayerHostState extends ConsumerState<PlayerHost>
               vw * 9 / 16,
             );
           } else {
-            final side = min(panelW - 48, freeH).clamp(140.0, 560.0);
+            final side = min(
+              panelW - _artMargin * 2,
+              freeH,
+            ).clamp(140.0, 560.0);
             full = Rect.fromLTWH(
               panelLeft + (panelW - side) / 2,
               padding.top + 56 + 16,
@@ -253,28 +261,49 @@ class _PlayerHostState extends ConsumerState<PlayerHost>
                 AnimatedBuilder(
                   animation: Listenable.merge([_open, _drop]),
                   builder: (context, child) {
+                    // Abierto del todo: la portada es un carrusel con la cola
+                    // (se desliza a los lados para cambiar de canción).
+                    final carousel =
+                        !video && _open.value > 0.995 && _drop.value == 0;
                     final t = Curves.easeInOut.transform(_open.value);
-                    final r = Rect.lerp(
-                      mini.shift(Offset(0, _drop.value * _dropDistance)),
-                      full,
-                      _open.value,
-                    )!;
+                    final r = carousel
+                        ? Rect.fromLTWH(
+                            panelLeft,
+                            full.top,
+                            panelW,
+                            full.height,
+                          )
+                        : Rect.lerp(
+                            mini.shift(Offset(0, _drop.value * _dropDistance)),
+                            full,
+                            _open.value,
+                          )!;
+                    // El GestureDetector queda siempre en el mismo lugar del
+                    // árbol: así, al bajar arrastrando desde la portada, el
+                    // gesto sigue aunque el carrusel ya no se vea.
                     return Positioned.fromRect(
                       rect: r,
-                      child: IgnorePointer(
-                        child: Opacity(
-                          opacity: 1 - _drop.value,
-                          child: video
-                              ? ClipRRect(
-                                  borderRadius: BorderRadius.circular(
-                                    lerpDouble(8, 16, t)!,
-                                  ),
-                                  child: child,
-                                )
-                              : _AlbumArt(
-                                  track: track,
-                                  radius: lerpDouble(8, 16, t)!,
-                                  openness: _open.value,
+                      child: GestureDetector(
+                        onVerticalDragUpdate: _dragUpdate,
+                        onVerticalDragEnd: _dragEnd,
+                        child: IgnorePointer(
+                          ignoring: !carousel,
+                          child: carousel
+                              ? _ArtCarousel(side: full.width, width: panelW)
+                              : Opacity(
+                                  opacity: 1 - _drop.value,
+                                  child: video
+                                      ? ClipRRect(
+                                          borderRadius: BorderRadius.circular(
+                                            lerpDouble(8, 16, t)!,
+                                          ),
+                                          child: child,
+                                        )
+                                      : _AlbumArt(
+                                          track: track,
+                                          radius: lerpDouble(8, 16, t)!,
+                                          openness: _open.value,
+                                        ),
                                 ),
                         ),
                       ),
@@ -341,6 +370,152 @@ class _AlbumArt extends ConsumerWidget {
             ),
           ),
         ),
+      ),
+    );
+  }
+}
+
+/// Portada del reproductor completo como carrusel de la cola, como el
+/// Spotify de antes: asoma un borde de la siguiente (y de la anterior), y al
+/// deslizar la portada que llega crece hasta su tamaño normal. Al soltar en
+/// otra portada suena esa canción.
+class _ArtCarousel extends ConsumerStatefulWidget {
+  const _ArtCarousel({required this.side, required this.width});
+
+  /// Lado de la portada centrada.
+  final double side;
+
+  /// Ancho del carrusel (el del panel del reproductor).
+  final double width;
+
+  @override
+  ConsumerState<_ArtCarousel> createState() => _ArtCarouselState();
+}
+
+class _ArtCarouselState extends ConsumerState<_ArtCarousel> {
+  late PageController _pages = _controller(ref.read(playerProvider).index);
+
+  /// Página donde se soltó el dedo y que ya se pidió reproducir.
+  int? _requested;
+
+  double get _fraction =>
+      ((widget.side + _artGap) / widget.width).clamp(0.1, 1.0);
+
+  PageController _controller(int page) =>
+      PageController(initialPage: max(page, 0), viewportFraction: _fraction);
+
+  @override
+  void didUpdateWidget(_ArtCarousel old) {
+    super.didUpdateWidget(old);
+    if (old.side != widget.side || old.width != widget.width) {
+      final page = _pages.hasClients
+          ? _pages.page!.round()
+          : ref.read(playerProvider).index;
+      _pages.dispose();
+      _pages = _controller(page);
+    }
+  }
+
+  @override
+  void dispose() {
+    _pages.dispose();
+    super.dispose();
+  }
+
+  /// Al terminar de deslizar, reproduce la canción que quedó al centro.
+  bool _onScroll(ScrollNotification n) {
+    if (n is! ScrollEndNotification || !_pages.hasClients) return false;
+    final page = _pages.page!.round();
+    final state = ref.read(playerProvider);
+    if (page != state.index && page != _requested) {
+      _requested = page;
+      HapticFeedback.selectionClick();
+      ref.read(playerProvider.notifier).jumpTo(page);
+    }
+    return false;
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final queue = ref.watch(playerProvider.select((s) => s.queue));
+    final index = ref.watch(playerProvider.select((s) => s.index));
+    // La canción cambió por otro lado (botones, notificación, fin de la
+    // canción): el carrusel se mueve solo hasta ella.
+    ref.listen(playerProvider.select((s) => s.index), (_, next) {
+      _requested = null;
+      if (!_pages.hasClients || next < 0) return;
+      if (_pages.page!.round() == next) return;
+      if ((_pages.page! - next).abs() > 3) {
+        _pages.jumpToPage(next);
+      } else {
+        _pages.animateToPage(
+          next,
+          duration: const Duration(milliseconds: 420),
+          curve: Curves.easeOutCubic,
+        );
+      }
+    });
+
+    return NotificationListener<ScrollNotification>(
+      onNotification: _onScroll,
+      child: PageView.builder(
+        key: const ValueKey('carrusel-portadas'),
+        controller: _pages,
+        clipBehavior: Clip.none,
+        itemCount: queue.length,
+        itemBuilder: (context, i) => AnimatedBuilder(
+          animation: _pages,
+          builder: (context, child) {
+            final page = _pages.hasClients && _pages.position.haveDimensions
+                ? _pages.page!
+                : index.toDouble();
+            // 1 al centro, más chica a los lados.
+            final away = (page - i).abs().clamp(0.0, 1.0);
+            final scale = 1 - 0.12 * Curves.easeOut.transform(away);
+            return Transform.scale(scale: scale, child: child);
+          },
+          child: Center(
+            child: SizedBox.square(
+              dimension: widget.side,
+              child: i == index
+                  ? _AlbumArt(track: queue[i], radius: 16, openness: 1)
+                  // Las vecinas aparecen con un fundido al abrir.
+                  : TweenAnimationBuilder<double>(
+                      tween: Tween(begin: 0, end: 1),
+                      duration: const Duration(milliseconds: 250),
+                      builder: (context, o, child) =>
+                          Opacity(opacity: o, child: child),
+                      child: _QueueArt(track: queue[i]),
+                    ),
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+/// Portada de otra canción de la cola en el carrusel (sin animación de pausa).
+class _QueueArt extends ConsumerWidget {
+  const _QueueArt({required this.track});
+  final Track track;
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final url = ref.watch(trackArtworkProvider(track));
+    return DecoratedBox(
+      decoration: BoxDecoration(
+        borderRadius: BorderRadius.circular(16),
+        boxShadow: [
+          BoxShadow(
+            color: Colors.black.withValues(alpha: 0.25),
+            blurRadius: 28,
+            offset: const Offset(0, 8),
+          ),
+        ],
+      ),
+      child: LayoutBuilder(
+        builder: (context, box) => Artwork(url, size: box.maxWidth, radius: 16),
       ),
     );
   }

@@ -100,6 +100,45 @@ void main() {
     expect(container.read(playerProvider).current, track('b'));
   });
 
+  testWidgets('deslizar la portada cambia de canción y el carrusel sigue', (
+    tester,
+  ) async {
+    await tester.pumpWidget(app());
+    await tester.pumpAndSettle();
+    final container = ProviderScope.containerOf(
+      tester.element(find.byType(MusicApp)),
+    );
+    final player = container.read(playerProvider.notifier);
+    await player.playTracks([track('a'), track('b'), track('c')]);
+    await tester.pumpAndSettle();
+    await tester.tap(find.byType(MiniPlayer));
+    await tester.pumpAndSettle();
+
+    final carousel = find.byKey(const ValueKey('carrusel-portadas'));
+    expect(carousel, findsOneWidget);
+
+    // A la izquierda: la siguiente.
+    await tester.drag(carousel, const Offset(-120, 0));
+    await tester.pumpAndSettle();
+    expect(container.read(playerProvider).current, track('b'));
+
+    // A la derecha: vuelve a la anterior.
+    await tester.drag(carousel, const Offset(120, 0));
+    await tester.pumpAndSettle();
+    expect(container.read(playerProvider).current, track('a'));
+
+    // Con el botón Siguiente, el carrusel se mueve solo.
+    await tester.tap(find.byTooltip('Siguiente').last);
+    await tester.pumpAndSettle();
+    final pages = tester.widget<PageView>(carousel).controller!;
+    expect(pages.page, 1);
+
+    // Deslizar la portada hacia abajo sigue cerrando el reproductor.
+    await tester.fling(carousel, const Offset(0, 500), 1500);
+    await tester.pumpAndSettle();
+    expect(container.read(playerProvider).expanded, isFalse);
+  });
+
   testWidgets('el mini reproductor se cierra con la X, sin aviso', (
     tester,
   ) async {

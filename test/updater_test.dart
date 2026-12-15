@@ -73,13 +73,16 @@ void main() {
       ),
     ])!;
     final notes = r.groupedNotes;
-    expect([for (final n in notes) n.kind], [
-      NoteKind.feature,
-      NoteKind.feature,
-      NoteKind.improvement,
-      NoteKind.fix,
-      NoteKind.other,
-    ]);
+    expect(
+      [for (final n in notes) n.kind],
+      [
+        NoteKind.feature,
+        NoteKind.feature,
+        NoteKind.improvement,
+        NoteKind.fix,
+        NoteKind.other,
+      ],
+    );
     expect(notes.first.text, 'letras sincronizadas');
     expect(notes[1].text, 'álbumes');
   });

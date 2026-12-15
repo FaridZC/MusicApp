@@ -33,7 +33,7 @@ en la web: Data API v3 + `youtube_player_iframe`). UI y textos en español.
 | `core/theme/theme_controller.dart` (30) | `themeControllerProvider`: paleta elegida (guardada) |
 | `core/theme/appearance_controller.dart` (100) | `appearanceProvider`: Sistema/Claro/Oscuro + negro puro OLED + estilo Cristal (`glass`) y "Reducir transparencia" (se guardan en la cuenta) |
 | `shared/app_shell.dart` (150) | `AppShell` (barra inferior), `ShellDestination` (`wrapIcon` para el globito de no leídos; `opens` = botón que abre otra pantalla en vez de pestaña), `TopActions`, `ComingSoon` |
-| `shared/glass.dart` (330) | Estilo Cristal: `GlassTheme` (extensión del tema), `GlassSurface` (vidrio con desenfoque, borde y reflejo; sólido con Reducir transparencia), `GlassIconButton` (círculo de vidrio; en Clásico, el botón de siempre), `GlassCircle`, `PressScale`, `GlassBackdrop` (fondo degradado de toda la app) |
+| `shared/glass.dart` (330) | Estilo Cristal: `GlassTheme` (extensión del tema; `pureBlack` = Negro puro en Cristal), `GlassSurface` (vidrio con desenfoque, borde y reflejo; sólido con Reducir transparencia), `GlassIconButton` (círculo de vidrio; en Clásico, el botón de siempre), `GlassCircle`, `PressScale`, `GlassBackdrop` (fondo degradado de toda la app) |
 | `shared/app_sheet.dart` (330) | `showAppSheet` (ventana flotante centrada, en el navegador raíz: encima de la barra inferior y del mini reproductor), `SheetHeader`, `SheetAction`, `StaggeredIn` (entrada escalonada) |
 
 ### Auth
@@ -58,10 +58,10 @@ en la web: Data API v3 + `youtube_player_iframe`). UI y textos en español.
 | Archivo | Contenido |
 |---|---|
 | `features/music/player/playback_engine.dart` (58) | Contrato `PlaybackEngine` (`showsVideo`, `problem`, `close` = detener y quitar notificación), `EngineStatus`, `RemoteControls` (siguiente/anterior y corazón de la notificación) |
-| `features/music/player/audio_engine.dart` (380) | `BackgroundAudio` (audio_service: segundo plano y notificación: anterior · play · siguiente · corazón; vista pequeña con índices 0-2 por EMUI), `AudioEngine` (just_audio, solo audio; archivo local si está descargada) |
+| `features/music/player/audio_engine.dart` (380) | `BackgroundAudio` (audio_service: segundo plano y notificación: anterior · play · siguiente · corazón; vista pequeña con índices 0-2 por EMUI; `onTaskRemoved`: al cerrar la app desde recientes se detiene), `AudioEngine` (just_audio, solo audio; archivo local si está descargada) |
 | `features/music/player/youtube_engine.dart` (135) | `YoutubeEngine` (IFrame, web); `UnsupportedEngine` (Windows/Linux) |
 | `features/music/player/player_controller.dart` (370) | `PlaybackState`, `LoopMode`, `PlayerController` / `playerProvider`: cola, aleatorio, repetir, temporizador, `syncFavorite`, `close` (cerrar el mini reproductor, sin aviso) |
-| `features/music/player/player_ui.dart` (1300) | `PlayerHost` (animación abrir/cerrar con resorte y arrastre, portada que viaja; deslizar el mini hacia abajo lo cierra), `_AlbumArt`, `closePlayer`, `MiniPlayer` (con X; cápsula de vidrio en Cristal), `FullPlayer` (se acomoda al alto de la pantalla; en Cristal: portada desenfocada de fondo `_BlurredArtBackground`, `_PlayButton` de vidrio), `showQueue`, `showSleepTimer` (`_SleepTimerSheet`, pastillas y anillo) |
+| `features/music/player/player_ui.dart` (1300) | `PlayerHost` (animación abrir/cerrar con resorte y arrastre, portada que viaja; deslizar el mini hacia abajo lo cierra), `_AlbumArt`, `_ArtCarousel` (abierto del todo: portada deslizable con la cola, asoma la siguiente; `_QueueArt`), `closePlayer`, `MiniPlayer` (con X; cápsula de vidrio en Cristal), `FullPlayer` (se acomoda al alto de la pantalla; en Cristal: portada desenfocada de fondo `_BlurredArtBackground`, también con Reducir transparencia en versión liviana; `_PlayButton` de vidrio), `showQueue`, `showSleepTimer` (`_SleepTimerSheet`, pastillas y anillo) |
 
 ### Música: pantallas
 | Archivo | Contenido |
