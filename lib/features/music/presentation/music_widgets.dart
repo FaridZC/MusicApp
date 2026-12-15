@@ -14,6 +14,7 @@ import '../data/library_repository.dart';
 import '../data/music_providers.dart';
 import '../data/music_source.dart';
 import '../player/player_controller.dart';
+import 'album_screens.dart';
 
 String formatDuration(Duration d) {
   final m = d.inMinutes.remainder(60).toString();
@@ -325,6 +326,16 @@ Future<void> showTrackMenu(
                             ? d.remove(track)
                             : d.download(track);
                       },
+              ),
+            if (ref.watch(albumsSupportedProvider))
+              SheetAction(
+                index: i++,
+                icon: Icons.album_outlined,
+                label: 'Ir al álbum',
+                onTap: () {
+                  close();
+                  goToAlbum(context, ref, track);
+                },
               ),
             if (ref.watch(socialRepositoryProvider) != null)
               SheetAction(

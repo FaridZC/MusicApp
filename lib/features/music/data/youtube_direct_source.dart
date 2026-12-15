@@ -22,7 +22,7 @@ import 'youtube_music_source.dart';
 ///
 /// No funciona en la web (el navegador bloquea estas peticiones), por eso
 /// allí se sigue usando [YoutubeMusicSource].
-class YoutubeDirectSource implements MusicSource, ArtistCatalog {
+class YoutubeDirectSource implements MusicSource, ArtistCatalog, AlbumCatalog {
   YoutubeDirectSource({
     yt.YoutubeExplode? client,
     this.charts,
@@ -276,6 +276,125 @@ class YoutubeDirectSource implements MusicSource, ArtistCatalog {
     ].where((a) => a.name.isNotEmpty).toList();
   }
 
+  // ───────── Álbumes (solo Android, con NewPipe) ─────────
+
+  @override
+  bool get supportsAlbums => newPipe != null;
+
+  final _albumCache = <String, (DateTime, List<Album>)>{};
+
+  Future<List<Album>> _albums(
+    String key,
+    Future<List<Map<String, dynamic>>> Function() load,
+  ) async {
+    final hit = _albumCache[key];
+    if (hit != null && DateTime.now().difference(hit.$1) < _cacheTtl) {
+      return hit.$2;
+    }
+    final albums = [for (final m in await load()) ?albumFromMap(m)];
+    _albumCache[key] = (DateTime.now(), albums);
+    return albums;
+  }
+
+  @override
+  Future<List<Album>> searchAlbums(String query, {int limit = 8}) async {
+    final np = newPipe;
+    final q = query.trim();
+    if (np == null || q.isEmpty) return const [];
+    final list = await _albums(
+      'search:$q',
+      () => np.musicSearch(q, filter: 'music_albums'),
+    );
+    return list.take(limit).toList();
+  }
+
+  @override
+  Future<List<Album>> artistAlbums(String artistId) async {
+    final np = newPipe;
+    if (np == null || !artistId.startsWith('UC')) return const [];
+    return _albums('artist:$artistId', () => np.artistAlbums(artistId));
+  }
+
+  @override
+  Future<List<Track>> albumTracks(Album album) {
+    final np = newPipe;
+    if (np == null) return Future.value(const []);
+    return _cached('album:${album.id}', () async {
+      return [
+        for (final m in await np.albumTracks(album.id))
+          if (_songTrack(m) case final t?)
+            // Todas con la portada del álbum (la de cada video es un
+            // fotograma) y el artista del álbum si el video no lo trae.
+            Track(
+              source: t.source,
+              sourceId: t.sourceId,
+              title: t.title,
+              artist: t.artist.isEmpty ? album.artist : t.artist,
+              artworkUrl: album.artworkUrl ?? t.artworkUrl,
+              duration: t.duration,
+            ),
+      ];
+    });
+  }
+
+  @override
+  Future<Album?> albumOf(Track track) async {
+    if (newPipe == null) return null;
+    // 1) Deezer dice cómo se llama el álbum de la canción.
+    String? name;
+    try {
+      final res = await _http
+          .get(
+            Uri.https('api.deezer.com', '/search', {
+              'q': '${track.artist} ${normalizeName(track.title)}',
+              'limit': '5',
+            }),
+          )
+          .timeout(const Duration(seconds: 8));
+      if (res.statusCode == 200) {
+        final data = jsonDecode(res.body) as Map<String, dynamic>;
+        for (final r in (data['data'] as List? ?? const []).cast<Map>()) {
+          final title = r['title'] as String? ?? '';
+          final artist = (r['artist'] as Map?)?['name'] as String? ?? '';
+          if (sameSong(track.title, track.artist, title, artist)) {
+            name = (r['album'] as Map?)?['title'] as String?;
+            break;
+          }
+        }
+      }
+    } catch (_) {
+      // Sin Deezer: se busca con el nombre de la canción.
+    }
+    // 2) Se busca ese álbum en YouTube Music.
+    final albums = await searchAlbums(
+      '${name ?? track.title} ${track.artist}',
+      limit: 10,
+    );
+    final artist = normalizeName(track.artist);
+    bool sameArtist(Album a) {
+      final other = normalizeName(a.artist);
+      return other.contains(artist) || artist.contains(other);
+    }
+
+    if (name != null) {
+      final wanted = normalizeName(name);
+      for (final a in albums) {
+        if (normalizeName(a.title) == wanted && sameArtist(a)) return a;
+      }
+    }
+    // Sin nombre exacto: el primer álbum del mismo artista que tenga la
+    // canción.
+    for (final a in albums.where(sameArtist).take(3)) {
+      final tracks = await albumTracks(a);
+      if (tracks.any(
+        (t) => sameSong(track.title, track.artist, t.title, t.artist),
+      )) {
+        return a;
+      }
+    }
+    return null;
+  }
+
   /// Convierte un resultado de YouTube Music (ver [NewPipeStreams]) en
   /// [Track], con la portada cuadrada del álbum.
   Track? _songTrack(Map<String, dynamic> m) {
@@ -428,4 +547,22 @@ class YoutubeDirectSource implements MusicSource, ArtistCatalog {
     'ES': 'España',
     'US': 'Estados Unidos',
   };
+}
+
+/// Convierte un resultado de álbum de NewPipe en [Album].
+Album? albumFromMap(Map<String, dynamic> m) {
+  final id = m['id'] as String?;
+  final title = m['title'] as String?;
+  if (id == null || title == null || title.isEmpty) return null;
+  final thumb = m['thumb'] as String?;
+  final count = (m['count'] as num?)?.toInt();
+  return Album(
+    id: id,
+    title: title,
+    artist: cleanArtist(m['artist'] as String? ?? ''),
+    artworkUrl: thumb == null
+        ? null
+        : sizedArtwork(thumb.startsWith('//') ? 'https:$thumb' : thumb, 544),
+    trackCount: count == null || count <= 0 ? null : count,
+  );
 }

@@ -100,3 +100,44 @@ abstract interface class ArtistCatalog {
     int limit = 40,
   });
 }
+
+/// Un álbum (o EP / sencillo) de YouTube Music.
+class Album {
+  const Album({
+    required this.id,
+    required this.title,
+    required this.artist,
+    this.artworkUrl,
+    this.trackCount,
+  });
+
+  /// Id de la lista de YouTube ("OLAK5uy_…").
+  final String id;
+  final String title;
+  final String artist;
+  final String? artworkUrl;
+  final int? trackCount;
+
+  @override
+  bool operator ==(Object other) => other is Album && other.id == id;
+
+  @override
+  int get hashCode => id.hashCode;
+}
+
+/// Fuentes que conocen álbumes: buscarlos, listar los de un artista, sus
+/// canciones y encontrar el álbum de una canción.
+abstract interface class AlbumCatalog {
+  /// Si en este dispositivo hay álbumes (en Android, con NewPipe).
+  bool get supportsAlbums;
+
+  Future<List<Album>> searchAlbums(String query, {int limit = 8});
+
+  /// Álbumes del artista (canal "UC…"), del más nuevo al más viejo.
+  Future<List<Album>> artistAlbums(String artistId);
+
+  Future<List<Track>> albumTracks(Album album);
+
+  /// El álbum de [track], o null si no se encuentra.
+  Future<Album?> albumOf(Track track);
+}

@@ -15,6 +15,8 @@ import '../features/social/presentation/create_screen.dart';
 import '../features/social/presentation/messages_screens.dart';
 import '../features/social/presentation/profile_screens.dart';
 import '../features/social/presentation/social_screens.dart';
+import '../features/music/data/music_source.dart';
+import '../features/music/presentation/album_screens.dart';
 import '../features/social/presentation/social_widgets.dart';
 import '../features/social/presentation/story_viewer.dart';
 import '../shared/app_shell.dart';
@@ -194,6 +196,17 @@ final routerProvider = Provider<GoRouter>((ref) {
                           id: state.pathParameters['id']!,
                           name: state.uri.queryParameters['nombre'] ?? '',
                           imageUrl: state.uri.queryParameters['foto'],
+                        ),
+                      ),
+                      GoRoute(
+                        path: 'album/:id',
+                        builder: (_, state) => AlbumScreen(
+                          album: Album(
+                            id: state.pathParameters['id']!,
+                            title: state.uri.queryParameters['titulo'] ?? '',
+                            artist: state.uri.queryParameters['artista'] ?? '',
+                            artworkUrl: state.uri.queryParameters['foto'],
+                          ),
                         ),
                       ),
                     ],

@@ -16,6 +16,7 @@ import '../data/library_repository.dart';
 import '../data/music_providers.dart';
 import '../data/music_source.dart';
 import '../player/player_controller.dart';
+import 'album_screens.dart';
 import 'music_widgets.dart';
 import '../../../shared/glass.dart';
 
@@ -655,6 +656,7 @@ class _SearchScreenState extends ConsumerState<SearchScreen> {
             const SectionTitle('Canciones'),
             _TrackList(provider: searchResultsProvider, single: true),
             const _ArtistRow(),
+            const AlbumRow(),
             const _ArtistRow(related: true),
           ],
         ],
@@ -760,6 +762,7 @@ class ArtistScreen extends ConsumerWidget {
               label: const Text('Reproducir'),
             ),
           ),
+          AlbumRow(artistId: id),
           const SectionTitle('Canciones'),
           _TrackList(provider: artistTracksProvider((id, name))),
         ],

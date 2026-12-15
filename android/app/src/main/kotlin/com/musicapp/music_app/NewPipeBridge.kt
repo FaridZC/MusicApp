@@ -7,10 +7,14 @@ import io.flutter.plugin.common.MethodChannel
 import org.schabi.newpipe.extractor.NewPipe
 import org.schabi.newpipe.extractor.Image
 import org.schabi.newpipe.extractor.ServiceList
+import org.schabi.newpipe.extractor.channel.ChannelInfo
 import org.schabi.newpipe.extractor.channel.ChannelInfoItem
+import org.schabi.newpipe.extractor.channel.tabs.ChannelTabInfo
+import org.schabi.newpipe.extractor.channel.tabs.ChannelTabs
 import org.schabi.newpipe.extractor.localization.ContentCountry
 import org.schabi.newpipe.extractor.localization.Localization
 import org.schabi.newpipe.extractor.playlist.PlaylistInfo
+import org.schabi.newpipe.extractor.playlist.PlaylistInfoItem
 import org.schabi.newpipe.extractor.search.SearchInfo
 import org.schabi.newpipe.extractor.services.youtube.YoutubeParsingHelper
 import org.schabi.newpipe.extractor.stream.DeliveryMethod
@@ -80,6 +84,22 @@ object NewPipeBridge {
                     }
                     run(result) { radio(id) }
                 }
+                "albumTracks" -> {
+                    val id = call.argument<String>("id")
+                    if (id == null) {
+                        result.error("args", "Falta el id del álbum", null)
+                        return@setMethodCallHandler
+                    }
+                    run(result) { albumTracks(id) }
+                }
+                "artistAlbums" -> {
+                    val id = call.argument<String>("id")
+                    if (id == null) {
+                        result.error("args", "Falta el id del artista", null)
+                        return@setMethodCallHandler
+                    }
+                    run(result) { artistAlbums(id) }
+                }
                 else -> result.notImplemented()
             }
         }
@@ -110,6 +130,7 @@ object NewPipeBridge {
         return info.relatedItems.mapNotNull { item ->
             when (item) {
                 is StreamInfoItem -> song(item)
+                is PlaylistInfoItem -> album(item)
                 is ChannelInfoItem -> mapOf(
                     "type" to "artist",
                     "id" to item.url.substringAfterLast("/"),
@@ -135,6 +156,41 @@ object NewPipeBridge {
             "https://www.youtube.com/watch?v=$id&list=RDAMVM$id",
         )
         return info.relatedItems.mapNotNull(::song)
+    }
+
+    /** Canciones de un álbum ([id] = id de la lista "OLAK5uy_…"). */
+    private fun albumTracks(id: String): List<Map<String, Any?>> {
+        init()
+        val info = PlaylistInfo.getInfo(
+            ServiceList.YouTube,
+            "https://www.youtube.com/playlist?list=$id",
+        )
+        return info.relatedItems.mapNotNull(::song)
+    }
+
+    /** Álbumes, EP y sencillos del canal [id] (pestaña "Lanzamientos"). */
+    private fun artistAlbums(id: String): List<Map<String, Any?>> {
+        init()
+        val service = ServiceList.YouTube
+        val channel = ChannelInfo.getInfo(service, "https://www.youtube.com/channel/$id")
+        val tab = channel.tabs.firstOrNull { it.contentFilters.contains(ChannelTabs.ALBUMS) }
+            ?: return emptyList()
+        return ChannelTabInfo.getInfo(service, tab).relatedItems.mapNotNull {
+            (it as? PlaylistInfoItem)?.let(::album)
+        }
+    }
+
+    private fun album(item: PlaylistInfoItem): Map<String, Any?>? {
+        val id = Regex("[?&]list=([\\w-]+)").find(item.url)?.groupValues?.get(1)
+            ?: return null
+        return mapOf(
+            "type" to "album",
+            "id" to id,
+            "title" to item.name,
+            "artist" to item.uploaderName,
+            "thumb" to best(item.thumbnails),
+            "count" to item.streamCount,
+        )
     }
 
     private fun song(item: StreamInfoItem): Map<String, Any?>? {
