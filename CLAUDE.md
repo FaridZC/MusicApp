@@ -106,7 +106,7 @@ en la web: Data API v3 + `youtube_player_iframe`). UI y textos en español.
 |---|---|
 | `features/settings/settings_screen.dart` (450) | `SettingsScreen`: botones Estilo (Clásico/Cristal, `_StyleTile`), Apariencia, Color, Cuenta y Buscar actualizaciones; cada uno abre una ventana centrada (`showAppSheet`); `_PaletteTile` |
 | `features/settings/storage_screen.dart` (430) | `StorageScreen` (ruta `/ajustes/almacenamiento`): total y barra por partes, canciones descargadas (borrar una o todas), karaoke (modelo y canciones preparadas), caché (`clearCache`), otros; `storageUsageProvider`, `measureStorage`, `StorageUsage` |
-| `features/settings/update_sheet.dart` (230) | `checkForUpdates` (ventana "Actualización disponible" con los cambios de cada versión que falta, agrupados; descarga con progreso; Más tarde), `checkForUpdatesOnStart` (al abrir la app) |
+| `features/settings/update_sheet.dart` (230) | `checkForUpdates` (ventana "Actualización disponible": un solo resumen de todas las versiones que faltan (`combinedNotes` en `updater.dart`, sin repetidos), primero 4 novedades + "Y además N mejoras…", y "Ver todos los cambios" (`_NotesSummary`); descarga con progreso; Más tarde), `checkForUpdatesOnStart` (al abrir la app) |
 
 ## Rutas (`core/router.dart`)
 

@@ -160,25 +160,19 @@ class _UpdateSheetState extends ConsumerState<_UpdateSheet> {
             ),
             Text(
               missed.length > 1
-                  ? 'Tienes la ${check.installed}. Te faltan '
-                        '${missed.length} versiones; estos son sus cambios:'
+                  ? 'Tienes la ${check.installed}. Esto es lo nuevo desde '
+                        'entonces (${missed.length} versiones):'
                   : 'Tienes la ${check.installed}.',
               style: text.bodyMedium?.copyWith(color: scheme.onSurfaceVariant),
             ),
-            const SizedBox(height: 8),
-            // Cambios de todas las versiones que faltan, la más nueva arriba.
+            const SizedBox(height: 4),
+            // Un solo resumen de todo lo que falta, corto al principio.
             ConstrainedBox(
               constraints: BoxConstraints(
                 maxHeight: MediaQuery.sizeOf(context).height * 0.42,
               ),
               child: SingleChildScrollView(
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    for (final r in missed)
-                      _ReleaseNotes(release: r, showTitle: missed.length > 1),
-                  ],
-                ),
+                child: _NotesSummary(notes: combinedNotes(missed)),
               ),
             ),
             const SizedBox(height: 12),
@@ -234,41 +228,63 @@ class _UpdateSheetState extends ConsumerState<_UpdateSheet> {
   }
 }
 
-/// Cambios de una versión, agrupados en Nuevas funciones, Mejoras y
-/// Correcciones (las líneas sin etiqueta van al final, sin título).
-class _ReleaseNotes extends StatelessWidget {
-  const _ReleaseNotes({required this.release, required this.showTitle});
-  final AppRelease release;
-  final bool showTitle;
+/// Resumen de cambios: primero solo lo nuevo (hasta [_preview] líneas) y
+/// cuántas mejoras y correcciones hay; "Ver todos los cambios" despliega
+/// la lista completa, agrupada en Nuevas funciones, Mejoras y Correcciones.
+class _NotesSummary extends StatefulWidget {
+  const _NotesSummary({required this.notes});
+  final List<ReleaseNote> notes;
+
+  @override
+  State<_NotesSummary> createState() => _NotesSummaryState();
+}
+
+class _NotesSummaryState extends State<_NotesSummary> {
+  static const _preview = 4;
+  var _all = false;
 
   @override
   Widget build(BuildContext context) {
     final text = Theme.of(context).textTheme;
     final scheme = Theme.of(context).colorScheme;
-    final notes = release.groupedNotes;
+    final notes = widget.notes;
+    if (notes.isEmpty) {
+      return Padding(
+        padding: const EdgeInsets.only(top: 8),
+        child: Text(
+          'Mejoras generales.',
+          style: text.bodyMedium?.copyWith(color: scheme.onSurfaceVariant),
+        ),
+      );
+    }
+    int count(NoteKind k) => notes.where((n) => n.kind == k).length;
+    // Lo que se ve de entrada: lo nuevo primero; si no hay, lo que haya.
+    final features = notes.where((n) => n.kind == NoteKind.feature).toList();
+    final shown = _all
+        ? notes
+        : (features.isNotEmpty ? features : notes).take(_preview).toList();
+    final hidden = notes.length - shown.length;
+    final improvements = count(NoteKind.improvement);
+    final fixes = count(NoteKind.fix);
+    final rest = [
+      if (!_all && features.isNotEmpty && improvements > 0)
+        '$improvements ${improvements == 1 ? 'mejora' : 'mejoras'}',
+      if (!_all && features.isNotEmpty && fixes > 0)
+        '$fixes ${fixes == 1 ? 'corrección' : 'correcciones'}',
+    ];
+
     NoteKind? group;
-    return Padding(
-      padding: const EdgeInsets.only(top: 8, bottom: 4),
+    return AnimatedSize(
+      duration: const Duration(milliseconds: 220),
+      curve: Curves.easeOutCubic,
+      alignment: Alignment.topCenter,
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          if (showTitle)
-            Text(
-              'Versión ${release.build}',
-              style: text.titleSmall?.copyWith(
-                fontWeight: FontWeight.w700,
-                color: scheme.primary,
-              ),
-            ),
-          if (notes.isEmpty)
-            Text(
-              'Mejoras generales.',
-              style: text.bodyMedium?.copyWith(color: scheme.onSurfaceVariant),
-            ),
-          for (final note in notes) ...[
+          for (final note in shown) ...[
             if (note.kind != group && note.kind.title.isNotEmpty)
               Padding(
-                padding: const EdgeInsets.only(top: 6, bottom: 2),
+                padding: const EdgeInsets.only(top: 10, bottom: 2),
                 child: Text(
                   (group = note.kind).title,
                   style: text.labelLarge?.copyWith(fontWeight: FontWeight.w700),
@@ -279,6 +295,23 @@ class _ReleaseNotes extends StatelessWidget {
               child: Text('• ${note.text}'),
             ),
           ],
+          if (rest.isNotEmpty)
+            Padding(
+              padding: const EdgeInsets.only(top: 4),
+              child: Text(
+                'Y además ${rest.join(' y ')}.',
+                style: text.bodyMedium?.copyWith(
+                  color: scheme.onSurfaceVariant,
+                ),
+              ),
+            ),
+          if (hidden > 0)
+            TextButton.icon(
+              style: TextButton.styleFrom(padding: EdgeInsets.zero),
+              icon: const Icon(Icons.expand_more_rounded),
+              label: const Text('Ver todos los cambios'),
+              onPressed: () => setState(() => _all = true),
+            ),
         ],
       ),
     );
