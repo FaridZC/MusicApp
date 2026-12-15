@@ -106,6 +106,9 @@ final routerProvider = Provider<GoRouter>((ref) {
           ),
           child: CreatePostScreen(
             startWithStory: state.uri.queryParameters['tipo'] == 'historia',
+            initialImage: state.extra is PickedImage
+                ? state.extra as PickedImage
+                : null,
           ),
         ),
       ),

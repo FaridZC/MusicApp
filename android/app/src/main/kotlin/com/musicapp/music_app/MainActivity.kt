@@ -6,6 +6,7 @@ import android.os.Build
 import android.os.Bundle
 import com.ryanheise.audioservice.AudioServiceActivity
 import io.flutter.embedding.engine.FlutterEngine
+import io.flutter.plugin.common.MethodChannel
 
 // AudioServiceActivity permite que la música siga sonando en segundo plano.
 class MainActivity : AudioServiceActivity() {
@@ -30,6 +31,26 @@ class MainActivity : AudioServiceActivity() {
                 NotificationManager.IMPORTANCE_DEFAULT,
             ),
         )
+    }
+
+    /// Atrás en la pantalla principal: la app pasa a segundo plano (como
+    /// Spotify) en vez de cerrarse. Así, cuando la pantalla se destruye, es
+    /// porque se cerró la app desde recientes.
+    override fun popSystemNavigator(): Boolean {
+        moveTaskToBack(true)
+        return true
+    }
+
+    /// Cerrar la app desde recientes: algunas capas (EMUI de Huawei, "Cerrar
+    /// todas") no avisan al servicio de audio (onTaskRemoved) y la música
+    /// seguía. Aquí se le pide a Dart que la detenga.
+    override fun onDestroy() {
+        if (!isChangingConfigurations) {
+            flutterEngine?.dartExecutor?.binaryMessenger?.let {
+                MethodChannel(it, "musicapp/app").invokeMethod("closed", null)
+            }
+        }
+        super.onDestroy()
     }
 
     override fun configureFlutterEngine(flutterEngine: FlutterEngine) {

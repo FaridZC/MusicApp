@@ -13,6 +13,7 @@ import '../data/download_repository.dart';
 import '../data/music_providers.dart';
 import '../data/music_source.dart';
 import '../presentation/music_widgets.dart';
+import 'lyrics_screen.dart';
 import 'player_controller.dart';
 
 const _panelMaxWidth = 480.0;
@@ -641,7 +642,8 @@ class MiniPlayer extends ConsumerWidget {
 }
 
 /// Color principal de una portada, para teñir el fondo del reproductor.
-final _artColorProvider = FutureProvider.family<Color?, String>((
+/// Color principal de una portada (tiñe el fondo del reproductor y la letra).
+final artColorProvider = FutureProvider.family<Color?, String>((
   ref,
   url,
 ) async {
@@ -679,7 +681,7 @@ class FullPlayer extends ConsumerWidget {
     final fav = ref.watch(isFavoriteProvider(track)).value ?? false;
     final maxMs = max(s.duration.inMilliseconds, 1).toDouble();
     final art = ref.watch(trackArtworkProvider(track));
-    final tint = art == null ? null : ref.watch(_artColorProvider(art)).value;
+    final tint = art == null ? null : ref.watch(artColorProvider(art)).value;
     final engine = ref.watch(playbackEngineProvider);
     final downloads = ref.watch(downloadsProvider);
     final canDownload = ref.watch(downloadsSupportedProvider);
@@ -713,7 +715,7 @@ class FullPlayer extends ConsumerWidget {
         tween: ColorTween(end: tint ?? scheme.primary),
         duration: const Duration(milliseconds: 600),
         builder: (context, color, child) => glassTheme.enabled && art != null
-            ? _BlurredArtBackground(
+            ? BlurredArtBackground(
                 url: art,
                 tint: color ?? scheme.primary,
                 cheap: !glassTheme.blur,
@@ -1016,6 +1018,11 @@ class FullPlayer extends ConsumerWidget {
                                     onPressed: () => showSleepTimer(context),
                                   ),
                                   IconButton(
+                                    tooltip: 'Letra',
+                                    icon: const Icon(Icons.lyrics_outlined),
+                                    onPressed: () => showLyrics(context),
+                                  ),
+                                  IconButton(
                                     tooltip: 'A continuación',
                                     icon: const Icon(Icons.queue_music_rounded),
                                     onPressed: () => showQueue(context),
@@ -1040,8 +1047,9 @@ class FullPlayer extends ConsumerWidget {
 
 /// Fondo del reproductor en Cristal: la portada muy desenfocada y
 /// agrandada, con un velo para que el texto se lea bien.
-class _BlurredArtBackground extends StatelessWidget {
-  const _BlurredArtBackground({
+class BlurredArtBackground extends StatelessWidget {
+  const BlurredArtBackground({
+    super.key,
     required this.url,
     required this.tint,
     required this.child,
