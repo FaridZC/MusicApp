@@ -41,9 +41,19 @@ const _spring = SpringDescription(mass: 1, stiffness: 240, damping: 25);
 /// pantalla completa con una animación: la portada viaja a su lugar, el
 /// reproductor sube con efecto resorte y se puede bajar arrastrando.
 class PlayerHost extends ConsumerStatefulWidget {
-  const PlayerHost({super.key, required this.child, required this.hasNavBar});
+  const PlayerHost({
+    super.key,
+    required this.child,
+    required this.hasNavBar,
+    this.hideMini = false,
+  });
   final Widget child;
   final bool hasNavBar;
+
+  /// Esconde el minirreproductor (p. ej. dentro de un chat, para no tapar
+  /// la caja de escribir). La música sigue y se puede abrir desde otra
+  /// pantalla.
+  final bool hideMini;
 
   @override
   ConsumerState<PlayerHost> createState() => _PlayerHostState();
@@ -224,10 +234,22 @@ class _PlayerHostState extends ConsumerState<PlayerHost>
                       ),
                     );
                   },
-                  child: GestureDetector(
-                    onVerticalDragUpdate: _miniDragUpdate,
-                    onVerticalDragEnd: _miniDragEnd,
-                    child: MiniPlayer(artSpace: mini.width),
+                  child: IgnorePointer(
+                    ignoring: widget.hideMini,
+                    child: AnimatedSlide(
+                      offset: Offset(0, widget.hideMini ? 1.6 : 0),
+                      duration: const Duration(milliseconds: 220),
+                      curve: Curves.easeOutCubic,
+                      child: AnimatedOpacity(
+                        opacity: widget.hideMini ? 0 : 1,
+                        duration: const Duration(milliseconds: 180),
+                        child: GestureDetector(
+                          onVerticalDragUpdate: _miniDragUpdate,
+                          onVerticalDragEnd: _miniDragEnd,
+                          child: MiniPlayer(artSpace: mini.width),
+                        ),
+                      ),
+                    ),
                   ),
                 ),
               if (track != null)
