@@ -4,6 +4,7 @@ import 'package:audio_service/audio_service.dart';
 import 'package:audio_session/audio_session.dart';
 import 'package:just_audio/just_audio.dart';
 import 'package:flutter/foundation.dart';
+import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../data/music_source.dart';
@@ -20,6 +21,11 @@ class BackgroundAudio extends BaseAudioHandler with SeekHandler {
       onError: (Object _, StackTrace _) => _broadcast(),
     );
     player.playingStream.listen((_) => _broadcast());
+    // Aviso de MainActivity al cerrar la app desde recientes (para capas
+    // como EMUI que no llaman a onTaskRemoved).
+    const MethodChannel('musicapp/app').setMethodCallHandler((call) async {
+      if (call.method == 'closed') await close();
+    });
   }
 
   static Future<BackgroundAudio> start() async {
