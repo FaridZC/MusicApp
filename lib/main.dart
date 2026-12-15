@@ -60,8 +60,9 @@ class _MusicAppState extends ConsumerState<MusicApp> {
     WidgetsBinding.instance.addPostFrameCallback((_) async {
       final router = ref.read(routerProvider);
       await showLastCrash(router);
-      // Una vez al día revisa si hay una versión nueva en GitHub.
-      if (updatesSupported) unawaited(checkForUpdatesDaily(ref, router));
+      // Revisa si hay una versión nueva en GitHub (ventana flotante la
+      // primera vez que aparece una).
+      if (updatesSupported) unawaited(checkForUpdatesOnStart(ref, router));
     });
   }
 

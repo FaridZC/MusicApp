@@ -17,20 +17,24 @@ Future<void> checkForUpdates(BuildContext context, {UpdateCheck? known}) =>
       builder: (_) => _UpdateSheet(known: known),
     );
 
-/// Al abrir la app: como máximo una vez al día, y si hay algo nuevo,
-/// un aviso discreto con el botón "Ver".
-Future<void> checkForUpdatesDaily(WidgetRef ref, GoRouter router) async {
-  final result = await ref.read(updaterProvider).checkDaily();
-  if (result == null || !result.available) return;
+/// Al abrir la app: la primera vez que hay una versión nueva sale la ventana
+/// flotante con sus cambios; después, como máximo una vez al día, un aviso
+/// discreto con el botón "Ver".
+Future<void> checkForUpdatesOnStart(WidgetRef ref, GoRouter router) async {
+  final result = await ref.read(updaterProvider).checkOnStart();
+  if (result == null) return;
+  void open() {
+    final context = router.routerDelegate.navigatorKey.currentContext;
+    if (context != null && context.mounted) {
+      checkForUpdates(context, known: result.check);
+    }
+  }
+
+  if (result.popup) return open();
   showAppMessage(
     'Hay una versión nueva de la app',
     actionLabel: 'Ver',
-    onAction: () {
-      final context = router.routerDelegate.navigatorKey.currentContext;
-      if (context != null && context.mounted) {
-        checkForUpdates(context, known: result);
-      }
-    },
+    onAction: open,
   );
 }
 
@@ -144,6 +148,7 @@ class _UpdateSheetState extends ConsumerState<_UpdateSheet> {
         ),
       );
     } else {
+      final missed = check.missed.isEmpty ? [release!] : check.missed;
       body = Padding(
         padding: const EdgeInsets.fromLTRB(24, 0, 24, 8),
         child: Column(
@@ -154,18 +159,29 @@ class _UpdateSheetState extends ConsumerState<_UpdateSheet> {
               style: text.titleMedium?.copyWith(fontWeight: FontWeight.w700),
             ),
             Text(
-              'Tienes la ${check.installed}.',
+              missed.length > 1
+                  ? 'Tienes la ${check.installed}. Te faltan '
+                        '${missed.length} versiones; estos son sus cambios:'
+                  : 'Tienes la ${check.installed}.',
               style: text.bodyMedium?.copyWith(color: scheme.onSurfaceVariant),
             ),
-            if (release.notes.isNotEmpty) ...[
-              const SizedBox(height: 12),
-              for (final line in release.notes.take(8))
-                Padding(
-                  padding: const EdgeInsets.only(bottom: 4),
-                  child: Text('• $line'),
+            const SizedBox(height: 8),
+            // Cambios de todas las versiones que faltan, la más nueva arriba.
+            ConstrainedBox(
+              constraints: BoxConstraints(
+                maxHeight: MediaQuery.sizeOf(context).height * 0.42,
+              ),
+              child: SingleChildScrollView(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    for (final r in missed)
+                      _ReleaseNotes(release: r, showTitle: missed.length > 1),
+                  ],
                 ),
-            ],
-            const SizedBox(height: 16),
+              ),
+            ),
+            const SizedBox(height: 12),
             if (_progress != null) ...[
               LinearProgressIndicator(value: _progress),
               const SizedBox(height: 8),
@@ -187,6 +203,13 @@ class _UpdateSheetState extends ConsumerState<_UpdateSheet> {
                   onPressed: () => _install(release),
                 ),
               ),
+              SizedBox(
+                width: double.infinity,
+                child: TextButton(
+                  onPressed: () => Navigator.of(context).maybePop(),
+                  child: const Text('Más tarde'),
+                ),
+              ),
             ],
           ],
         ),
@@ -196,8 +219,10 @@ class _UpdateSheetState extends ConsumerState<_UpdateSheet> {
     return Column(
       mainAxisSize: MainAxisSize.min,
       children: [
-        const SheetHeader(
-          title: 'Actualizaciones',
+        SheetHeader(
+          title: check?.available == true
+              ? 'Actualización disponible'
+              : 'Actualizaciones',
           icon: Icons.system_update_outlined,
         ),
         body,
@@ -205,6 +230,57 @@ class _UpdateSheetState extends ConsumerState<_UpdateSheet> {
           TextButton(onPressed: _load, child: const Text('Reintentar')),
         const SizedBox(height: 12),
       ],
+    );
+  }
+}
+
+/// Cambios de una versión, agrupados en Nuevas funciones, Mejoras y
+/// Correcciones (las líneas sin etiqueta van al final, sin título).
+class _ReleaseNotes extends StatelessWidget {
+  const _ReleaseNotes({required this.release, required this.showTitle});
+  final AppRelease release;
+  final bool showTitle;
+
+  @override
+  Widget build(BuildContext context) {
+    final text = Theme.of(context).textTheme;
+    final scheme = Theme.of(context).colorScheme;
+    final notes = release.groupedNotes;
+    NoteKind? group;
+    return Padding(
+      padding: const EdgeInsets.only(top: 8, bottom: 4),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          if (showTitle)
+            Text(
+              'Versión ${release.build}',
+              style: text.titleSmall?.copyWith(
+                fontWeight: FontWeight.w700,
+                color: scheme.primary,
+              ),
+            ),
+          if (notes.isEmpty)
+            Text(
+              'Mejoras generales.',
+              style: text.bodyMedium?.copyWith(color: scheme.onSurfaceVariant),
+            ),
+          for (final note in notes) ...[
+            if (note.kind != group && note.kind.title.isNotEmpty)
+              Padding(
+                padding: const EdgeInsets.only(top: 6, bottom: 2),
+                child: Text(
+                  (group = note.kind).title,
+                  style: text.labelLarge?.copyWith(fontWeight: FontWeight.w700),
+                ),
+              ),
+            Padding(
+              padding: const EdgeInsets.only(bottom: 4),
+              child: Text('• ${note.text}'),
+            ),
+          ],
+        ],
+      ),
     );
   }
 }

@@ -26,12 +26,63 @@ class AppRelease {
   /// Qué cambió (líneas útiles del mensaje del commit).
   final List<String> notes;
   final DateTime? publishedAt;
+
+  /// Las notas separadas en Nuevas funciones, Mejoras, Correcciones y otras.
+  List<ReleaseNote> get groupedNotes => [
+    for (final kind in NoteKind.values)
+      for (final line in notes)
+        if (ReleaseNote.parse(line) case final note when note.kind == kind)
+          note,
+  ];
+}
+
+/// Tipo de cambio, según la etiqueta con la que empieza la línea.
+enum NoteKind {
+  feature('Nuevas funciones'),
+  improvement('Mejoras'),
+  fix('Correcciones'),
+  other('');
+
+  const NoteKind(this.title);
+
+  /// Título del grupo en la ventana ('' = sin título).
+  final String title;
+}
+
+/// Una línea de las notas: "Nuevo: …", "Mejora: …", "Corrección: …" o sin
+/// etiqueta (versiones viejas).
+class ReleaseNote {
+  const ReleaseNote(this.kind, this.text);
+  final NoteKind kind;
+  final String text;
+
+  static final _label = RegExp(
+    r'^(nuevo|nueva|nueva función|novedad|mejora|corrección|correccion|arreglo)\s*:\s*',
+    caseSensitive: false,
+  );
+
+  static ReleaseNote parse(String line) {
+    final match = _label.firstMatch(line);
+    if (match == null) return ReleaseNote(NoteKind.other, line);
+    final text = line.substring(match.end);
+    final kind = switch (match.group(1)!.toLowerCase()) {
+      'mejora' => NoteKind.improvement,
+      'corrección' || 'correccion' || 'arreglo' => NoteKind.fix,
+      _ => NoteKind.feature,
+    };
+    return ReleaseNote(kind, text);
+  }
 }
 
 /// Lee la respuesta de `GET /repos/{repo}/releases` y devuelve la versión
 /// más nueva que trae un APK, o null si no hay ninguna.
-AppRelease? newestRelease(List<dynamic> releases) {
-  AppRelease? best;
+AppRelease? newestRelease(List<dynamic> releases) =>
+    newerReleases(releases, 0).firstOrNull;
+
+/// Todas las versiones con APK más nuevas que [installed], de la más nueva a
+/// la más vieja (las que el usuario se saltó también, con sus cambios).
+List<AppRelease> newerReleases(List<dynamic> releases, int installed) {
+  final found = <int, AppRelease>{};
   for (final r in releases.whereType<Map<String, dynamic>>()) {
     if (r['draft'] == true) continue;
     final match = RegExp(r'^build-(\d+)$').firstMatch('${r['tag_name']}');
@@ -41,16 +92,15 @@ AppRelease? newestRelease(List<dynamic> releases) {
         .whereType<Map<String, dynamic>>()
         .where((a) => '${a['name']}'.endsWith('.apk'))
         .firstOrNull;
-    if (apk == null) continue;
-    if (best != null && best.build >= build) continue;
-    best = AppRelease(
+    if (apk == null || build <= installed) continue;
+    found[build] = AppRelease(
       build: build,
       apkUrl: apk['browser_download_url'] as String,
       notes: releaseNotes(r['body'] as String?),
       publishedAt: DateTime.tryParse('${r['published_at']}'),
     );
   }
-  return best;
+  return found.values.toList()..sort((a, b) => b.build.compareTo(a.build));
 }
 
 /// Quita del mensaje del commit lo técnico ("Merge pull request…", firmas,
@@ -75,13 +125,31 @@ bool get updatesSupported =>
     !kIsWeb && defaultTargetPlatform == TargetPlatform.android;
 
 class UpdateCheck {
-  const UpdateCheck({required this.installed, this.release});
+  const UpdateCheck({
+    required this.installed,
+    this.release,
+    this.missed = const [],
+  });
 
   /// Número de versión instalado (1 = APK antiguo, anterior a la firma fija).
   final int installed;
+
+  /// La versión más nueva publicada.
   final AppRelease? release;
 
+  /// Versiones más nuevas que la instalada, de la más nueva a la más vieja.
+  final List<AppRelease> missed;
+
   bool get available => release != null && release!.build > installed;
+}
+
+/// Qué hacer al abrir la app si hay una versión nueva.
+class StartupUpdate {
+  const StartupUpdate(this.check, {required this.popup});
+  final UpdateCheck check;
+
+  /// true: ventana flotante; false: aviso pequeño abajo.
+  final bool popup;
 }
 
 class Updater {
@@ -104,23 +172,36 @@ class Updater {
     if (res.statusCode != 200) {
       throw Exception('GitHub respondió ${res.statusCode}');
     }
-    final release = newestRelease(jsonDecode(res.body) as List<dynamic>);
+    final releases = jsonDecode(res.body) as List<dynamic>;
     final prefs = await SharedPreferences.getInstance();
     await prefs.setInt(_lastCheckKey, DateTime.now().millisecondsSinceEpoch);
-    return UpdateCheck(installed: installed, release: release);
+    return UpdateCheck(
+      installed: installed,
+      release: newestRelease(releases),
+      missed: newerReleases(releases, installed),
+    );
   }
 
-  /// Revisa sola como máximo una vez al día (al abrir la app).
-  Future<UpdateCheck?> checkDaily() async {
+  /// Revisa al abrir la app. Devuelve qué mostrar: la ventana flotante la
+  /// primera vez que se ve una versión nueva, y después solo un aviso
+  /// pequeño, como máximo una vez al día.
+  Future<StartupUpdate?> checkOnStart() async {
     if (!updatesSupported) return null;
     final prefs = await SharedPreferences.getInstance();
-    final last = prefs.getInt(_lastCheckKey) ?? 0;
-    final elapsed = DateTime.now().millisecondsSinceEpoch - last;
-    if (elapsed < const Duration(hours: 20).inMilliseconds) return null;
     try {
-      return await check();
+      final last = prefs.getInt(_lastCheckKey) ?? 0;
+      final result = await check();
+      if (!result.available) return null;
+      final build = result.release!.build;
+      if (prefs.getInt(_announcedKey) != build) {
+        await prefs.setInt(_announcedKey, build);
+        return StartupUpdate(result, popup: true);
+      }
+      final elapsed = DateTime.now().millisecondsSinceEpoch - last;
+      if (elapsed < const Duration(hours: 20).inMilliseconds) return null;
+      return StartupUpdate(result, popup: false);
     } catch (_) {
-      return null; // Sin internet: ya lo intentará mañana.
+      return null; // Sin internet: ya lo intentará la próxima vez.
     }
   }
 
@@ -131,6 +212,9 @@ class Updater {
   );
 
   static const _lastCheckKey = 'updates.lastCheck';
+
+  /// Última versión que ya se anunció con la ventana flotante.
+  static const _announcedKey = 'updates.announced';
 }
 
 final updaterProvider = Provider<Updater>((ref) => Updater());

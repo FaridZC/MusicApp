@@ -7,6 +7,7 @@ on:
 
 permissions:
   contents: write
+  pull-requests: read
 
 jobs:
   build:
@@ -69,6 +70,24 @@ jobs:
           name: music-app-apk
           path: music-app.apk
 
+      # Notas de la versión: la sección "## Novedades" del PR fusionado
+      # (líneas "Nuevo: …", "Mejora: …", "Corrección: …"). Si no hay, el
+      # mensaje del commit, como antes.
+      - name: Notas de la versión
+        if: github.ref == 'refs/heads/main'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          COMMIT_MESSAGE: ${{ github.event.head_commit.message }}
+        run: |
+          printf '%s\n' "$COMMIT_MESSAGE" > notas.md
+          pr=$(printf '%s' "$COMMIT_MESSAGE" | sed -n 's/^Merge pull request #\([0-9]*\).*/\1/p' | head -1)
+          if [ -n "$pr" ]; then
+            gh api "repos/${{ github.repository }}/pulls/$pr" --jq .body > pr.md || true
+            awk '/^## /{on = ($0 ~ /^## Novedades/); next} on' pr.md | sed '/^[[:space:]]*$/d' > novedades.md || true
+            if [ -s novedades.md ]; then mv novedades.md notas.md; fi
+          fi
+          cat notas.md
+
       # En main, publica el APK en "Releases" para descargarlo desde el celular.
       - name: Publicar en Releases
         if: github.ref == 'refs/heads/main'
@@ -76,6 +95,6 @@ jobs:
         with:
           tag_name: build-${{ github.run_number }}
           name: Music App (versión ${{ github.run_number }})
-          body: ${{ github.event.head_commit.message }}
+          body_path: notas.md
           prerelease: true
           files: music-app.apk

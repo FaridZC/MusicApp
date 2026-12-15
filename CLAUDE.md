@@ -26,7 +26,7 @@ en la web: Data API v3 + `youtube_player_iframe`). UI y textos en español.
 | `core/crash_report.dart` (60) | `showLastCrash()`: si la app se cerró de golpe (Android), muestra el error guardado con botón Copiar |
 | `core/messenger.dart` (25) | `appMessenger`, `showAppMessage()`: avisos (SnackBar, con acción opcional p. ej. Deshacer) desde cualquier parte |
 | `core/account_sync.dart` (90) | `accountSyncProvider`: al iniciar sesión crea el perfil si falta, trae/guarda tema y apariencia en la cuenta y borra archivos vencidos |
-| `core/updater.dart` (150) | `Updater` / `updaterProvider`: revisa GitHub Releases (`build-N`), `newestRelease`, `releaseNotes`, `checkDaily`, `install` (ota_update abre el instalador); `installedVersionProvider` |
+| `core/updater.dart` (150) | `Updater` / `updaterProvider`: revisa GitHub Releases (`build-N`), `newestRelease`, `newerReleases` (todas las que faltan), `releaseNotes`, `ReleaseNote`/`NoteKind` (Nuevo/Mejora/Corrección), `checkOnStart` (ventana la 1.ª vez, luego aviso diario), `install` (ota_update abre el instalador); `installedVersionProvider` |
 | `core/push.dart` (110) | `pushSyncProvider`: avisos push con Firebase (solo Android; sin `google-services.json` no hace nada): guarda el código del celular en `push_tokens`, abre la ruta del aviso al tocarlo, aviso abajo con la app abierta; `forgetPushToken` (al cerrar sesión) |
 | `core/router.dart` (180) | `routerProvider` (GoRouter): todas las rutas, redirección a login, barra inferior |
 | `core/theme/app_themes.dart` (230) | `AppPalette` (`toTheme` con `glass`: pantallas transparentes, tarjetas translúcidas, flecha de volver en círculo de vidrio), lista de paletas de color, `paletteById()` |
@@ -92,7 +92,7 @@ en la web: Data API v3 + `youtube_player_iframe`). UI y textos en español.
 | Archivo | Contenido |
 |---|---|
 | `features/settings/settings_screen.dart` (450) | `SettingsScreen`: botones Estilo (Clásico/Cristal, `_StyleTile`), Apariencia, Color, Cuenta y Buscar actualizaciones; cada uno abre una ventana centrada (`showAppSheet`); `_PaletteTile` |
-| `features/settings/update_sheet.dart` (230) | `checkForUpdates` (ventana con versión nueva, notas, descarga con progreso), `checkForUpdatesDaily` (aviso al abrir la app, 1 vez al día) |
+| `features/settings/update_sheet.dart` (230) | `checkForUpdates` (ventana "Actualización disponible" con los cambios de cada versión que falta, agrupados; descarga con progreso; Más tarde), `checkForUpdatesOnStart` (al abrir la app) |
 
 ## Rutas (`core/router.dart`)
 
@@ -108,7 +108,7 @@ Pantallas sueltas: `/login`, `/social/actividad`, `/crear` (editor a pantalla co
 - `supabase/functions/send-push/index.ts`: Edge Function (Deno) que manda el aviso por FCM HTTP v1; la llama un Database Webhook al insertar en `notifications`. Pasos en el README.
 - `android/app/google-services.json`: config de Firebase (el plugin de Gradle solo se aplica si existe). Canales de aviso `mensajes` y `actividad` en `MainActivity.kt`.
 - `test/`: pruebas; `fakes.dart` y `fake_social.dart` son dobles de prueba.
-- `.github/workflows/android-apk.yml`: compila el APK en GitHub Actions. Firma fija con los secretos `ANDROID_KEYSTORE_BASE64` y `ANDROID_KEYSTORE_PASSWORD` (alias `musicapp`, crea `android/key.properties`); número de versión = `github.run_number` (el mismo de `build-N`, lo usa "Buscar actualizaciones").
+- `.github/workflows/android-apk.yml`: compila el APK en GitHub Actions. Firma fija con los secretos `ANDROID_KEYSTORE_BASE64` y `ANDROID_KEYSTORE_PASSWORD` (alias `musicapp`, crea `android/key.properties`); número de versión = `github.run_number` (el mismo de `build-N`, lo usa "Buscar actualizaciones"). Notas de la versión = sección `## Novedades` del PR fusionado (líneas `Nuevo:`, `Mejora:`, `Corrección:`); si no hay, el mensaje del commit.
 - `.github/dependabot.yml`: PR diario si hay versión nueva de `youtube_explode_dart` o de NewPipe Extractor.
 - `android/app/src/main/kotlin/.../NewPipeBridge.kt` + `SimpleDownloader.kt`: NewPipe Extractor (versión en `android/app/build.gradle.kts`): `streams`, `musicSearch`, `suggestions`, `radio`.
 - `android/app/src/main/kotlin/.../CrashLog.kt`: guarda el error de un cierre inesperado (canal `musicapp/crash`).
