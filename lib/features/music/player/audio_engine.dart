@@ -163,6 +163,13 @@ class AudioEngine implements PlaybackEngine, RemoteControls {
   AudioEngine(this._bg, this._links, {this.localFile, this.artworkFor}) {
     _subs.add(_player.playerStateStream.listen(_onState));
     _subs.add(_player.errorStream.listen((_) => _recover()));
+    // Al fallar, just_audio puede volver la posición a 0: guardamos la última
+    // buena para seguir donde iba (si no, la canción vuelve a empezar).
+    _subs.add(
+      _player.positionStream.listen((p) {
+        if (p > Duration.zero) _lastPosition = p;
+      }),
+    );
     _subs.add(
       _player.durationStream.listen((d) {
         // La barra de la notificación necesita la duración real.
@@ -198,6 +205,7 @@ class AudioEngine implements PlaybackEngine, RemoteControls {
   final error = ValueNotifier<String?>(null);
 
   Track? _current;
+  Duration _lastPosition = Duration.zero;
   int _loadId = 0;
   bool _retried = false;
   bool _opening = false;
@@ -249,6 +257,7 @@ class AudioEngine implements PlaybackEngine, RemoteControls {
   Future<void> load(Track track, {bool autoplay = true, Duration? at}) async {
     final id = ++_loadId;
     _current = track;
+    _lastPosition = at ?? Duration.zero;
     _retried = false;
     final art = artworkFor?.call(track) ?? track.artworkUrl;
     _artwork.value = art;
@@ -415,7 +424,10 @@ class AudioEngine implements PlaybackEngine, RemoteControls {
     final track = _current;
     if (track == null || _retried || _opening || !active) return;
     _retried = true;
-    if (await _open(_loadId, track, at: _player.position, fresh: true)) {
+    final at = _player.position > Duration.zero
+        ? _player.position
+        : _lastPosition;
+    if (await _open(_loadId, track, at: at, fresh: true)) {
       unawaited(_player.play());
     }
   }
