@@ -45,7 +45,10 @@ void main() {
 
     final part = await source.request(1000, 2000);
     expect(part.offset, 1000);
-    expect(await part.stream.expand((b) => b).toList(), data.sublist(1000, 2000));
+    expect(
+      await part.stream.expand((b) => b).toList(),
+      data.sublist(1000, 2000),
+    );
   });
 
   test('solo los enlaces de googlevideo con tamaño van por pedazos', () {

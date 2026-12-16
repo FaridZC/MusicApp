@@ -50,6 +50,27 @@ void main() {
     expect(newestRelease(releases)?.build, 40);
   });
 
+  test('los cambios solo para iPhone no avisan en Android', () {
+    final releases = [
+      rel('build-60', body: 'Corrección (iPhone): el audio se cortaba'),
+      rel('build-59', body: 'Mejora (Android): notificación\nNuevo: letras'),
+      rel('build-58', body: 'Mejora (Android): karaoke'),
+    ];
+    final android = newerReleases(releases, 57, platform: NotePlatform.android);
+    expect([for (final r in android) r.build], [59, 58]);
+    expect(android.first.notes, [
+      'Mejora (Android): notificación',
+      'Nuevo: letras',
+    ]);
+    final ios = newerReleases(releases, 57, platform: NotePlatform.ios);
+    expect([for (final r in ios) r.build], [60, 59]);
+    expect(ios.last.notes, ['Nuevo: letras']);
+    final note = ReleaseNote.parse('Corrección (iPhone): el audio se cortaba');
+    expect(note.kind, NoteKind.fix);
+    expect(note.text, 'el audio se cortaba');
+    expect(note.platform, NotePlatform.ios);
+  });
+
   test('sin versiones con APK no hay actualización', () {
     expect(newestRelease([rel('build-3', apk: false)]), isNull);
     expect(const UpdateCheck(installed: 30).available, isFalse);

@@ -121,12 +121,11 @@ final routerProvider = Provider<GoRouter>((ref) {
         ),
       ),
       ShellRoute(
-        builder: (context, state, child) =>
-            PlayerHost(
-              hasNavBar: _hasNavBar(state.uri.path),
-              hideMini: hidesMiniPlayer(state.uri.path),
-              child: child,
-            ),
+        builder: (context, state, child) => PlayerHost(
+          hasNavBar: _hasNavBar(state.uri.path),
+          hideMini: hidesMiniPlayer(state.uri.path),
+          child: child,
+        ),
         routes: [
           _page('/ajustes', const SettingsScreen()),
           _page('/ajustes/almacenamiento', const StorageScreen()),

@@ -114,11 +114,7 @@ class _NavFrame extends StatelessWidget {
   Widget build(BuildContext context) {
     final radius = BorderRadius.circular(32);
     if (!glass) return ClipRRect(borderRadius: radius, child: child);
-    return GlassSurface(
-      borderRadius: radius,
-      opacity: 0.5,
-      child: child,
-    );
+    return GlassSurface(borderRadius: radius, opacity: 0.5, child: child);
   }
 }
 
