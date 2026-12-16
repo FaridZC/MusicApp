@@ -141,51 +141,15 @@ class DownloadRepository {
     MediaLink link,
     File file,
     void Function(double)? progress,
-  ) async {
-    final sink = file.openWrite();
-    var start = 0;
-    var requestNumber = 0;
-    int? total;
-    try {
-      while (total == null || start < total) {
-        final req = youtubeRangeRequest(
-          link.url,
-          from: start,
-          to: start + _chunk - 1,
-          headers: link.headers,
-          post: link.postRequests,
-          requestNumber: requestNumber++,
-        );
-        final res = await _client
-            .send(req)
-            .timeout(const Duration(seconds: 30));
-        if (res.statusCode != 206 && res.statusCode != 200) {
-          throw Exception('HTTP ${res.statusCode}');
-        }
-        total ??= _total(res) ?? 0;
-        var got = 0;
-        await for (final part in res.stream) {
-          sink.add(part);
-          got += part.length;
-        }
-        start += got;
-        if (res.statusCode == 200 || got == 0) break; // vino todo junto
-        if (total > 0) progress?.call(start / total);
-      }
-    } finally {
-      await sink.close();
-    }
-    if (start == 0) throw Exception('archivo vacío');
-    return start;
-  }
-
-  static int? _total(http.StreamedResponse res) {
-    final range = res.headers['content-range']; // bytes 0-1023/123456
-    if (range != null && range.contains('/')) {
-      return int.tryParse(range.split('/').last);
-    }
-    return res.contentLength;
-  }
+  ) => fetchYoutubeAudio(
+    _client,
+    link.url,
+    file,
+    headers: link.headers,
+    post: link.postRequests,
+    chunk: _chunk,
+    progress: progress,
+  );
 
   Future<String?> _art(Track track, Directory dir, String name) async {
     final url = track.artworkUrl;

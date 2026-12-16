@@ -1,9 +1,11 @@
 import 'dart:async';
+import 'dart:io';
 
 import 'package:audio_service/audio_service.dart';
 import 'package:audio_session/audio_session.dart';
 import 'package:http/http.dart' as http;
 import 'package:just_audio/just_audio.dart';
+import 'package:path_provider/path_provider.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
@@ -350,6 +352,24 @@ class AudioEngine implements PlaybackEngine, RemoteControls {
       if (id == _loadId) _opening = false;
     }
     if (id != _loadId) return false;
+    // iPhone: si el reproductor de Apple no abre el enlace, se baja el audio
+    // completo (como una descarga, que sí funciona) y se toca el archivo.
+    if (_isIos && failed.isNotEmpty) {
+      _opening = true;
+      try {
+        final file = await _iosCacheFile(id, track, failed, errors);
+        if (file != null && id == _loadId) {
+          await _player.setFilePath(file, initialPosition: at);
+          if (id == _loadId) error.value = null;
+          return id == _loadId;
+        }
+      } catch (e) {
+        errors.add('Archivo: ${_short(e)}');
+      } finally {
+        if (id == _loadId) _opening = false;
+      }
+      if (id != _loadId) return false;
+    }
     error.value = errors.isEmpty
         ? 'YouTube no devolvió audio para esta canción.'
         : 'No se pudo reproducir el audio. ${errors.join(' · ')}';
@@ -361,6 +381,59 @@ class AudioEngine implements PlaybackEngine, RemoteControls {
       error.value = '${error.value}\n\n$report';
     }
     return false;
+  }
+
+  static bool get _isIos =>
+      !kIsWeb && defaultTargetPlatform == TargetPlatform.iOS;
+
+  /// Baja la canción a la carpeta temporal (`reproduciendo/`). Deja solo
+  /// la canción actual: las anteriores se borran.
+  Future<String?> _iosCacheFile(
+    int id,
+    Track track,
+    List<MediaLink> links,
+    List<String> errors,
+  ) async {
+    final dir = Directory(
+      '${(await getTemporaryDirectory()).path}/reproduciendo',
+    );
+    if (!dir.existsSync()) await dir.create(recursive: true);
+    final name = track.sourceId.replaceAll(RegExp(r'[^A-Za-z0-9_-]'), '_');
+    final target = File('${dir.path}/$name.m4a');
+    for (final old in dir.listSync().whereType<File>()) {
+      if (old.path != target.path) {
+        try {
+          old.deleteSync();
+        } catch (_) {}
+      }
+    }
+    if (target.existsSync() && target.lengthSync() > 0) return target.path;
+    final client = http.Client();
+    try {
+      // El iPhone no toca webm: solo m4a (AAC).
+      for (final link in links) {
+        if (link.url.query.contains('webm')) continue;
+        if (link.url.path.endsWith('.m3u8')) continue;
+        if (id != _loadId) return null;
+        final part = File('${target.path}.part');
+        try {
+          await fetchYoutubeAudio(
+            client,
+            link.url,
+            part,
+            headers: link.headers,
+          );
+          await part.rename(target.path);
+          return target.path;
+        } catch (e) {
+          errors.add('Archivo ${link.label}: ${_short(e)}');
+          if (part.existsSync()) await part.delete();
+        }
+      }
+    } finally {
+      client.close();
+    }
+    return null;
   }
 
   /// Pide el primer KB de cada enlace que falló y anota la respuesta.
