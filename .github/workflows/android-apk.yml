@@ -104,9 +104,9 @@ jobs:
   # misma versión "build-N" de Releases, así "Buscar actualizaciones" lo ve.
   ios:
     needs: build
-    # Mac Intel: las Mac con chip Apple (macos-latest) de GitHub suelen estar
-    # ocupadas y la tarea se cancelaba tras 15 minutos esperando.
-    runs-on: macos-26-intel
+    # Mac con chip Apple. La IPA hecha en Mac Intel (macos-26-intel) no
+    # tocaba ninguna canción en el iPhone ("(-1) unknown error").
+    runs-on: macos-latest
     steps:
       - uses: actions/checkout@v6
 
@@ -116,6 +116,9 @@ jobs:
           cache: true
 
       - run: flutter pub get
+
+      - name: Versión de Xcode
+        run: xcodebuild -version && ls -d /Applications/Xcode*
 
       - name: Compilar para iPhone (sin firmar)
         run: >
