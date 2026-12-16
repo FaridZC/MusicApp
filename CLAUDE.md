@@ -59,7 +59,7 @@ en la web: Data API v3 + `youtube_player_iframe`). UI y textos en español.
 ### Música: reproductor
 | Archivo | Contenido |
 |---|---|
-| `features/music/player/youtube_stream_source.dart` (110) | `YoutubeChunkedSource` (audio de googlevideo pedido por pedazos de 512 KB con `Range`, como las descargas: evita el "Source error" de YouTube), `youtubeAudioSource` |
+| `features/music/player/youtube_stream_source.dart` (110) | `YoutubeChunkedSource` (audio de googlevideo pedido por pedazos de 512 KB con `Range`, como las descargas: evita el "Source error" de YouTube), `youtubeRangeRequest` (enlaces de NewPipe: POST `x\0` + `rn` + cabeceras WEB, como el reproductor de NewPipe; `MediaLink.postRequests`), `youtubeAudioSource` |
 | `features/music/player/playback_engine.dart` (58) | Contrato `PlaybackEngine` (`showsVideo`, `problem`, `close` = detener y quitar notificación), `EngineStatus`, `RemoteControls` (siguiente/anterior y corazón de la notificación) |
 | `features/music/player/audio_engine.dart` (380) | `BackgroundAudio` (audio_service: segundo plano y notificación: anterior · play · siguiente · corazón; vista pequeña con índices 0-2 por EMUI; `onTaskRemoved`: al cerrar la app desde recientes se detiene), `AudioEngine` (just_audio, solo audio; archivo local si está descargada) |
 | `features/music/player/youtube_engine.dart` (135) | `YoutubeEngine` (IFrame, web); `UnsupportedEngine` (Windows/Linux) |
@@ -131,6 +131,7 @@ Pantallas sueltas: `/login`, `/social/actividad`, `/crear` (editor a pantalla co
 - `android/app/src/main/kotlin/.../KaraokeBridge.kt`: canal `musicapp/karaoke`: `decode` (m4a/webm → WAV 16 bits con MediaCodec) y `encode` (WAV → m4a AAC). El motor de IA viene de los paquetes `sherpa_onnx_android_arm64` / `_armeabi`.
 - `tool/karaoke_check.dart`: prueba manual de la separación en escritorio con la librería de sherpa-onnx para Linux.
 - `android/app/src/main/kotlin/.../CrashLog.kt`: guarda el error de un cierre inesperado (canal `musicapp/crash`).
+- `android/app/src/main/res/xml/network_security_config.xml`: permite `http://127.0.0.1` (el mini servidor local de just_audio para `YoutubeChunkedSource` y enlaces con cabeceras). Sin él, Android 9+ lo bloquea y todo da "(0) Source error".
 - `android/app/src/main/res/raw/keep.xml`: evita que al compilar se borren los íconos de la notificación (sin él, en Android 9 los botones no se ven). Íconos en PNG en `res/drawable-*dpi/ic_stat_music.png` e `ic_notif_favorite*.png` (no usar vectores: en EMUI de Huawei los íconos vectoriales en la notificación pueden cerrar la app).
 - `ios/`: proyecto de iPhone (`Info.plist`: audio en segundo plano, permisos de micrófono/fotos/cámara, `NSAllowsArbitraryLoads` para el proxy de just_audio; iOS 15; los plugins entran por Swift Package Manager, sin CocoaPods ni `Podfile`).
 - `env.json` (no se sube): claves; ver README.

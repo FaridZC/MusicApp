@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- just_audio sirve el audio de YouTube (pedido por pedazos o con cabeceras)
+     desde un mini servidor local http://127.0.0.1. Sin este permiso, Android 9+
+     lo bloquea y el reproductor solo dice "(0) Source error". -->
+<network-security-config>
+    <domain-config cleartextTrafficPermitted="true">
+        <domain includeSubdomains="false">127.0.0.1</domain>
+        <domain includeSubdomains="false">localhost</domain>
+    </domain-config>
+</network-security-config>

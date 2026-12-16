@@ -39,22 +39,34 @@ object PoTokenProviderImpl : PoTokenProvider {
     lateinit var context: Context
     private var webViewBroken = false
 
+    /** Cómo le fue la última vez (se muestra en el diagnóstico del reproductor). */
+    @Volatile var status = "todavía no se pidió"
+
     private val lock = Any()
     private var visitorData: String? = null
     private var streamingPot: String? = null
     private var generator: PoTokenWebView? = null
 
     override fun getWebClientPoToken(videoId: String): PoTokenResult? {
-        if (webViewBroken || !::context.isInitialized) return null
+        if (webViewBroken) return null
+        if (!::context.isInitialized) {
+            status = "sin contexto de Android"
+            return null
+        }
         return try {
-            webClientPoToken(videoId, forceRecreate = false)
+            webClientPoToken(videoId, forceRecreate = false).also {
+                status = "ok (player ${it.playerRequestPoToken.length} car., " +
+                    "streaming ${it.streamingDataPoToken?.length ?: 0} car.)"
+            }
         } catch (e: BadWebViewException) {
             Log.e(TAG, "WebView roto, sin código anti-bots", e)
+            status = "WebView roto: ${e.message}"
             webViewBroken = true
             null
         } catch (e: Exception) {
             // Sin código igual se intenta: mejor un enlace que falle que ninguno.
             Log.e(TAG, "No se pudo generar el código anti-bots", e)
+            status = "error: ${e.javaClass.simpleName}: ${e.message}"
             null
         }
     }

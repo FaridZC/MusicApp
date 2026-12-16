@@ -19,6 +19,7 @@ class YoutubeChunkedSource extends StreamAudioSource {
     this.url, {
     required this.length,
     this.headers,
+    this.postRequests = false,
     http.Client? client,
     super.tag,
   }) : _client = client ?? http.Client();
@@ -26,7 +27,11 @@ class YoutubeChunkedSource extends StreamAudioSource {
   final Uri url;
   final int length;
   final Map<String, String>? headers;
+
+  /// Como la app NewPipe: POST con cuerpo `x\0` y número de pedido `rn`.
+  final bool postRequests;
   final http.Client _client;
+  int _requestNumber = 0;
 
   /// Tipo de audio según el enlace (`mime=audio/webm`).
   String get contentType => url.queryParameters['mime'] ?? 'audio/mp4';
@@ -56,8 +61,14 @@ class YoutubeChunkedSource extends StreamAudioSource {
         try {
           // Igual que las descargas (que sí funcionan): cabecera Range con
           // un pedazo pequeño, en vez de pedir todo el archivo de una vez.
-          final req = http.Request('GET', url)
-            ..headers.addAll({...?headers, 'Range': 'bytes=$pos-$last'});
+          final req = youtubeRangeRequest(
+            url,
+            from: pos,
+            to: last,
+            headers: headers,
+            post: postRequests,
+            requestNumber: _requestNumber++,
+          );
           final res = await _client.send(req);
           if (res.statusCode == 200 && pos > 0) {
             // No respetó el pedazo: no sirve para seguir desde [pos].
@@ -86,11 +97,57 @@ class YoutubeChunkedSource extends StreamAudioSource {
   }
 }
 
+/// Pedido de los bytes [from]..[to] (incluidos) de un enlace de YouTube.
+/// Con [post], igual que el reproductor de la app NewPipe
+/// (`YoutubeHttpDataSource`): POST con cuerpo `x\0`, `&rn=N` en la URL y,
+/// para enlaces del cliente WEB, cabeceras de navegador (Origin, Referer…).
+http.Request youtubeRangeRequest(
+  Uri url, {
+  required int from,
+  required int to,
+  Map<String, String>? headers,
+  bool post = false,
+  int requestNumber = 0,
+}) {
+  if (!post) {
+    return http.Request('GET', url)
+      ..headers.addAll({...?headers, 'Range': 'bytes=$from-$to'});
+  }
+  final target = url.path.startsWith('/videoplayback')
+      ? Uri.parse('$url&rn=$requestNumber')
+      : url;
+  final web = url.queryParameters['c'] == 'WEB';
+  return http.Request('POST', target)
+    ..headers.addAll({
+      ...?headers,
+      'Range': 'bytes=$from-$to',
+      if (web) ...{
+        'Origin': 'https://www.youtube.com',
+        'Referer': 'https://www.youtube.com',
+        'Sec-Fetch-Dest': 'empty',
+        'Sec-Fetch-Mode': 'cors',
+        'Sec-Fetch-Site': 'cross-site',
+      },
+      'TE': 'trailers',
+      'Accept-Encoding': 'identity',
+    })
+    ..bodyBytes = const [0x78, 0];
+}
+
 /// Fuente de audio para un enlace de YouTube: por partes si se puede.
-AudioSource youtubeAudioSource(Uri url, {Map<String, String>? headers}) {
+AudioSource youtubeAudioSource(
+  Uri url, {
+  Map<String, String>? headers,
+  bool postRequests = false,
+}) {
   final length = int.tryParse(url.queryParameters['clen'] ?? '');
   if (length == null || length <= 0 || !url.host.endsWith('googlevideo.com')) {
     return AudioSource.uri(url, headers: headers);
   }
-  return YoutubeChunkedSource(url, length: length, headers: headers);
+  return YoutubeChunkedSource(
+    url,
+    length: length,
+    headers: headers,
+    postRequests: postRequests,
+  );
 }
