@@ -95,8 +95,6 @@ class DownloadRepository {
     final name = _safe(track.key);
     final errors = <String>[];
     await for (final link in links) {
-      // Las listas HLS (iPhone) son para escuchar en línea, no un archivo.
-      if (link.url.path.endsWith('.m3u8')) continue;
       final ext = link.url.query.contains('webm') ? 'webm' : 'm4a';
       final file = File('${dir.path}/$name.$ext');
       try {
