@@ -4,9 +4,19 @@ import 'package:flutter/services.dart';
 /// Un enlace de audio o video listo para reproducir, con las cabeceras
 /// HTTP que YouTube exige para ese enlace.
 class MediaLink {
-  const MediaLink(this.url, {this.headers, this.label = ''});
+  const MediaLink(
+    this.url, {
+    this.headers,
+    this.label = '',
+    this.postRequests = false,
+  });
   final Uri url;
   final Map<String, String>? headers;
+
+  /// Pedir el audio como la app NewPipe: POST con cuerpo `x\0` y `&rn=N`.
+  /// Los enlaces de NewPipe Extractor (cliente WEB con código anti-bots) no
+  /// responden a un GET normal.
+  final bool postRequests;
 
   /// De dónde salió (para mostrar el motivo si falla).
   final String label;
@@ -118,6 +128,7 @@ class NewPipeStreams {
           Uri.parse(url),
           headers: (m['headers'] as Map?)?.cast<String, String>(),
           label: label,
+          postRequests: true,
         ),
   ];
 }

@@ -7,6 +7,8 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:http/http.dart' as http;
 import 'package:path_provider/path_provider.dart';
 
+import '../player/youtube_stream_source.dart';
+
 import '../../../core/messenger.dart';
 import 'music_providers.dart';
 import 'music_source.dart';
@@ -128,14 +130,18 @@ class DownloadRepository {
   ) async {
     final sink = file.openWrite();
     var start = 0;
+    var requestNumber = 0;
     int? total;
     try {
       while (total == null || start < total) {
-        final req = http.Request('GET', link.url)
-          ..headers.addAll({
-            ...?link.headers,
-            'Range': 'bytes=$start-${start + _chunk - 1}',
-          });
+        final req = youtubeRangeRequest(
+          link.url,
+          from: start,
+          to: start + _chunk - 1,
+          headers: link.headers,
+          post: link.postRequests,
+          requestNumber: requestNumber++,
+        );
         final res = await _client
             .send(req)
             .timeout(const Duration(seconds: 30));

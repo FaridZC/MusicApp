@@ -320,7 +320,11 @@ class AudioEngine implements PlaybackEngine, RemoteControls {
         try {
           await _player
               .setAudioSource(
-                youtubeAudioSource(link.url, headers: link.headers),
+                youtubeAudioSource(
+                  link.url,
+                  headers: link.headers,
+                  postRequests: link.postRequests,
+                ),
                 initialPosition: at,
               )
               .timeout(const Duration(seconds: 25));
@@ -365,22 +369,33 @@ class AudioEngine implements PlaybackEngine, RemoteControls {
           q.containsKey('pot') ? 'con pot' : 'sin pot',
           q.containsKey('n') ? 'n=${q['n']!.length} car.' : 'sin n',
         ].join(', ');
-        String answer;
-        try {
-          final req = http.Request('GET', link.url)
-            ..headers.addAll({...?link.headers, 'Range': 'bytes=0-1023'});
-          final res = await client
-              .send(req)
-              .timeout(const Duration(seconds: 10));
-          final body = await res.stream.toBytes();
-          answer = 'HTTP ${res.statusCode}, ${body.length} bytes';
-          if (res.statusCode >= 400 && body.isNotEmpty) {
-            final text = String.fromCharCodes(body.take(80));
-            answer += ' "${text.replaceAll('\n', ' ')}"';
+        // Se prueba de las dos formas (GET y POST como NewPipe).
+        final answers = <String>[];
+        for (final post in [false, true]) {
+          String answer;
+          try {
+            final req = youtubeRangeRequest(
+              link.url,
+              from: 0,
+              to: 1023,
+              headers: link.headers,
+              post: post,
+            );
+            final res = await client
+                .send(req)
+                .timeout(const Duration(seconds: 10));
+            final body = await res.stream.toBytes();
+            answer = 'HTTP ${res.statusCode}, ${body.length} bytes';
+            if (res.statusCode >= 400 && body.isNotEmpty) {
+              final text = String.fromCharCodes(body.take(60));
+              answer += ' "${text.replaceAll('\n', ' ')}"';
+            }
+          } catch (e) {
+            answer = _short(e);
           }
-        } catch (e) {
-          answer = _short(e);
+          answers.add('${post ? 'POST' : 'GET'} $answer');
         }
+        final answer = answers.join(' / ');
         lines.add('${link.label} ($info): $answer');
       }
     } finally {
