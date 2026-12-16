@@ -46,6 +46,17 @@ object NewPipeBridge {
         PoTokenProviderImpl.context = context.applicationContext
         MethodChannel(messenger, CHANNEL).setMethodCallHandler { call, result ->
             when (call.method) {
+                "poTokenStatus" -> {
+                    val webView = try {
+                        if (android.os.Build.VERSION.SDK_INT < 26) null
+                        else android.webkit.WebView.getCurrentWebViewPackage()?.let {
+                            "${it.packageName} ${it.versionName}"
+                        }
+                    } catch (e: Throwable) { null }
+                    result.success(
+                        "${PoTokenProviderImpl.status} · WebView: ${webView ?: "?"}"
+                    )
+                }
                 "streams" -> {
                     val id = call.argument<String>("id")
                     if (id == null) {

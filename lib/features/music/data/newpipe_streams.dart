@@ -36,6 +36,18 @@ class NewPipeStreams {
   static bool get supported =>
       !kIsWeb && defaultTargetPlatform == TargetPlatform.android;
 
+  /// Estado del "código anti-bots" (PO token) y versión del WebView, para
+  /// el diagnóstico cuando una canción no suena.
+  static Future<String?> poTokenStatus() async {
+    if (!supported) return null;
+    try {
+      return await const MethodChannel('musicapp/newpipe')
+          .invokeMethod<String>('poTokenStatus');
+    } catch (e) {
+      return '$e';
+    }
+  }
+
   Future<StreamSet> fetch(String videoId) async {
     final hit = _cache[videoId];
     if (hit != null && DateTime.now().difference(hit.$1) < _ttl) return hit.$2;

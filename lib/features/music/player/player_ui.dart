@@ -863,14 +863,20 @@ class FullPlayer extends ConsumerWidget {
                                                 padding: const EdgeInsets.only(
                                                   top: 6,
                                                 ),
-                                                child: Text(
-                                                  problem,
-                                                  maxLines: 3,
-                                                  overflow:
-                                                      TextOverflow.ellipsis,
-                                                  style: TextStyle(
-                                                    color: scheme.error,
-                                                    fontSize: 12,
+                                                child: GestureDetector(
+                                                  onTap: () => _showProblem(
+                                                    context,
+                                                    problem,
+                                                  ),
+                                                  child: Text(
+                                                    '(Toca para ver todo) $problem',
+                                                    maxLines: 3,
+                                                    overflow:
+                                                        TextOverflow.ellipsis,
+                                                    style: TextStyle(
+                                                      color: scheme.error,
+                                                      fontSize: 12,
+                                                    ),
                                                   ),
                                                 ),
                                               ),
@@ -1698,4 +1704,32 @@ class _ActiveCard extends StatelessWidget {
       ),
     );
   }
+}
+
+/// Muestra el aviso de error completo, con botón para copiarlo.
+void _showProblem(BuildContext context, String problem) {
+  showDialog<void>(
+    context: context,
+    builder: (context) => AlertDialog(
+      title: const Text('No se pudo reproducir'),
+      content: SingleChildScrollView(
+        child: SelectableText(problem, style: const TextStyle(fontSize: 13)),
+      ),
+      actions: [
+        TextButton(
+          onPressed: () {
+            final messenger = ScaffoldMessenger.maybeOf(context);
+            Clipboard.setData(ClipboardData(text: problem));
+            Navigator.pop(context);
+            messenger?.showSnackBar(const SnackBar(content: Text('Copiado')));
+          },
+          child: const Text('Copiar'),
+        ),
+        TextButton(
+          onPressed: () => Navigator.pop(context),
+          child: const Text('Cerrar'),
+        ),
+      ],
+    ),
+  );
 }

@@ -2,6 +2,7 @@ import 'dart:async';
 
 import 'package:audio_service/audio_service.dart';
 import 'package:audio_session/audio_session.dart';
+import 'package:http/http.dart' as http;
 import 'package:just_audio/just_audio.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
@@ -297,6 +298,7 @@ class AudioEngine implements PlaybackEngine, RemoteControls {
     bool fresh = false,
   }) async {
     final errors = <String>[];
+    final failed = <MediaLink>[];
     _opening = true;
     final local = localFile?.call(track);
     if (local != null && !fresh) {
@@ -325,6 +327,7 @@ class AudioEngine implements PlaybackEngine, RemoteControls {
           return id == _loadId;
         } catch (e) {
           errors.add('${link.label}: ${_short(e)}');
+          failed.add(link);
         }
       }
     } catch (e) {
@@ -335,9 +338,55 @@ class AudioEngine implements PlaybackEngine, RemoteControls {
     if (id != _loadId) return false;
     error.value = errors.isEmpty
         ? 'YouTube no devolvió audio para esta canción.'
-        : 'No se pudo reproducir el audio. ${errors.take(4).join(' · ')}';
+        : 'No se pudo reproducir el audio. ${errors.join(' · ')}';
     _emit(EngineStatus.paused);
+    // Diagnóstico (se ve al tocar el aviso): qué responde YouTube a cada
+    // enlace y si se generó el código anti-bots.
+    final report = await diagnose(failed);
+    if (id == _loadId && error.value != null) {
+      error.value = '${error.value}\n\n$report';
+    }
     return false;
+  }
+
+  /// Pide el primer KB de cada enlace que falló y anota la respuesta.
+  static Future<String> diagnose(List<MediaLink> links) async {
+    final lines = <String>['Diagnóstico:'];
+    final po = await NewPipeStreams.poTokenStatus();
+    if (po != null) lines.add('Código anti-bots: $po');
+    final client = http.Client();
+    try {
+      for (final link in links.take(6)) {
+        final q = link.url.queryParameters;
+        final info = [
+          link.url.host,
+          if (q['c'] != null) 'c=${q['c']}',
+          if (q['itag'] != null) 'itag=${q['itag']}',
+          q.containsKey('pot') ? 'con pot' : 'sin pot',
+          q.containsKey('n') ? 'n=${q['n']!.length} car.' : 'sin n',
+        ].join(', ');
+        String answer;
+        try {
+          final req = http.Request('GET', link.url)
+            ..headers.addAll({...?link.headers, 'Range': 'bytes=0-1023'});
+          final res = await client
+              .send(req)
+              .timeout(const Duration(seconds: 10));
+          final body = await res.stream.toBytes();
+          answer = 'HTTP ${res.statusCode}, ${body.length} bytes';
+          if (res.statusCode >= 400 && body.isNotEmpty) {
+            final text = String.fromCharCodes(body.take(80));
+            answer += ' "${text.replaceAll('\n', ' ')}"';
+          }
+        } catch (e) {
+          answer = _short(e);
+        }
+        lines.add('${link.label} ($info): $answer');
+      }
+    } finally {
+      client.close();
+    }
+    return lines.join('\n');
   }
 
   static String _short(Object e) {
