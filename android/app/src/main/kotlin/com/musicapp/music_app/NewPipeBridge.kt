@@ -1,5 +1,6 @@
 package com.musicapp.music_app
 
+import android.content.Context
 import android.os.Handler
 import android.os.Looper
 import io.flutter.plugin.common.BinaryMessenger
@@ -17,6 +18,7 @@ import org.schabi.newpipe.extractor.playlist.PlaylistInfo
 import org.schabi.newpipe.extractor.playlist.PlaylistInfoItem
 import org.schabi.newpipe.extractor.search.SearchInfo
 import org.schabi.newpipe.extractor.services.youtube.YoutubeParsingHelper
+import org.schabi.newpipe.extractor.services.youtube.extractors.YoutubeStreamExtractor
 import org.schabi.newpipe.extractor.stream.DeliveryMethod
 import org.schabi.newpipe.extractor.stream.Stream
 import org.schabi.newpipe.extractor.stream.StreamInfo
@@ -40,7 +42,8 @@ object NewPipeBridge {
     private val main = Handler(Looper.getMainLooper())
     @Volatile private var ready = false
 
-    fun register(messenger: BinaryMessenger) {
+    fun register(context: Context, messenger: BinaryMessenger) {
+        PoTokenProviderImpl.context = context.applicationContext
         MethodChannel(messenger, CHANNEL).setMethodCallHandler { call, result ->
             when (call.method) {
                 "streams" -> {
@@ -213,6 +216,8 @@ object NewPipeBridge {
     private fun init() {
         if (ready) return
         NewPipe.init(SimpleDownloader, Localization("es", "PE"), ContentCountry("PE"))
+        // YouTube exige el "código anti-bots" (PO token): sin él corta el audio.
+        YoutubeStreamExtractor.setPoTokenProvider(PoTokenProviderImpl)
         ready = true
     }
 

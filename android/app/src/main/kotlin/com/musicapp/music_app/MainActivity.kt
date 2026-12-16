@@ -55,7 +55,7 @@ class MainActivity : AudioServiceActivity() {
 
     override fun configureFlutterEngine(flutterEngine: FlutterEngine) {
         super.configureFlutterEngine(flutterEngine)
-        NewPipeBridge.register(flutterEngine.dartExecutor.binaryMessenger)
+        NewPipeBridge.register(this, flutterEngine.dartExecutor.binaryMessenger)
         KaraokeBridge.register(flutterEngine.dartExecutor.binaryMessenger)
         CrashLog.register(this, flutterEngine.dartExecutor.binaryMessenger)
     }
