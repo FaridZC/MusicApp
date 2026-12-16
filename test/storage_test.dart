@@ -40,9 +40,7 @@ void main() {
     expect(u.total, 2145);
   });
 
-  testWidgets('Almacenamiento muestra cada parte con su botón', (
-    tester,
-  ) async {
+  testWidgets('Almacenamiento muestra cada parte con su botón', (tester) async {
     await tester.pumpWidget(
       ProviderScope(
         overrides: [

@@ -28,37 +28,34 @@ void main() {
     await w.close();
   }
 
-  test(
-    'separar en segundo plano no se rompe si el aviso de avance guarda '
-    'cosas que no pasan a otro isolate (como el controlador)',
-    () async {
-      // Un ReceivePort no se puede mandar a otro isolate: si la separación
-      // arrastrara el aviso de avance, fallaría antes de empezar.
-      final unsendable = ReceivePort();
-      addTearDown(unsendable.close);
-      final dir = await Directory.systemTemp.createTemp('karaoke');
-      addTearDown(() => dir.delete(recursive: true));
-      final job = SeparationJob(
-        input: '${dir.path}/no_existe.wav',
-        vocalsOut: '${dir.path}/v.wav',
-        musicOut: '${dir.path}/m.wav',
-        vocalsModel: 'v.onnx',
-        accompanimentModel: 'a.onnx',
-        library: '${dir.path}/no_existe.so',
+  test('separar en segundo plano no se rompe si el aviso de avance guarda '
+      'cosas que no pasan a otro isolate (como el controlador)', () async {
+    // Un ReceivePort no se puede mandar a otro isolate: si la separación
+    // arrastrara el aviso de avance, fallaría antes de empezar.
+    final unsendable = ReceivePort();
+    addTearDown(unsendable.close);
+    final dir = await Directory.systemTemp.createTemp('karaoke');
+    addTearDown(() => dir.delete(recursive: true));
+    final job = SeparationJob(
+      input: '${dir.path}/no_existe.wav',
+      vocalsOut: '${dir.path}/v.wav',
+      musicOut: '${dir.path}/m.wav',
+      vocalsModel: 'v.onnx',
+      accompanimentModel: 'a.onnx',
+      library: '${dir.path}/no_existe.so',
+    );
+    Object? error;
+    try {
+      await separateInBackground(
+        job,
+        onProgress: (p) => unsendable.sendPort.send(p),
       );
-      Object? error;
-      try {
-        await separateInBackground(
-          job,
-          onProgress: (p) => unsendable.sendPort.send(p),
-        );
-      } catch (e) {
-        error = e;
-      }
-      expect(error, isNotNull);
-      expect('$error', isNot(contains('isolate message')));
-    },
-  );
+    } catch (e) {
+      error = e;
+    }
+    expect(error, isNotNull);
+    expect('$error', isNot(contains('isolate message')));
+  });
 
   test('WAV: se escribe por partes y se lee por partes', () async {
     final path = '${dir.path}/a.wav';

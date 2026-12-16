@@ -71,15 +71,36 @@ enum NoteKind {
   final String title;
 }
 
+/// Sistema al que va dirigido un cambio.
+enum NotePlatform { android, ios }
+
+/// Sistema de este celular para filtrar las notas (null en web/escritorio).
+NotePlatform? get currentNotePlatform => kIsWeb
+    ? null
+    : switch (defaultTargetPlatform) {
+        TargetPlatform.android => NotePlatform.android,
+        TargetPlatform.iOS => NotePlatform.ios,
+        _ => null,
+      };
+
 /// Una línea de las notas: "Nuevo: …", "Mejora: …", "Corrección: …" o sin
-/// etiqueta (versiones viejas).
+/// etiqueta (versiones viejas). Con "(iPhone)" o "(Android)" antes de los dos
+/// puntos ("Corrección (iPhone): …") el cambio es solo para ese sistema.
 class ReleaseNote {
-  const ReleaseNote(this.kind, this.text);
+  const ReleaseNote(this.kind, this.text, {this.platform});
   final NoteKind kind;
   final String text;
 
+  /// Solo para este sistema; null = para todos.
+  final NotePlatform? platform;
+
+  /// ¿Le sirve este cambio a [target]? (null = se muestra todo).
+  bool appliesTo(NotePlatform? target) =>
+      platform == null || target == null || platform == target;
+
   static final _label = RegExp(
-    r'^(nuevo|nueva|nueva función|novedad|mejora|corrección|correccion|arreglo)\s*:\s*',
+    r'^(nuevo|nueva|nueva función|novedad|mejora|corrección|correccion|arreglo)'
+    r'\s*(?:\((iphone|ios|android)\))?\s*:\s*',
     caseSensitive: false,
   );
 
@@ -92,7 +113,12 @@ class ReleaseNote {
       'corrección' || 'correccion' || 'arreglo' => NoteKind.fix,
       _ => NoteKind.feature,
     };
-    return ReleaseNote(kind, text);
+    final platform = switch (match.group(2)?.toLowerCase()) {
+      'android' => NotePlatform.android,
+      'iphone' || 'ios' => NotePlatform.ios,
+      _ => null,
+    };
+    return ReleaseNote(kind, text, platform: platform);
   }
 }
 
@@ -102,16 +128,23 @@ String get updateFileSuffix =>
 
 /// Lee la respuesta de `GET /repos/{repo}/releases` y devuelve la versión
 /// más nueva que trae un archivo [suffix] (.apk o .ipa), o null si no hay.
-AppRelease? newestRelease(List<dynamic> releases, {String suffix = '.apk'}) =>
-    newerReleases(releases, 0, suffix: suffix).firstOrNull;
+AppRelease? newestRelease(
+  List<dynamic> releases, {
+  String suffix = '.apk',
+  NotePlatform? platform,
+}) =>
+    newerReleases(releases, 0, suffix: suffix, platform: platform).firstOrNull;
 
 /// Todas las versiones con archivo [suffix] más nuevas que [installed], de la
 /// más nueva a la más vieja (las que el usuario se saltó también, con sus
-/// cambios). Las versiones sin IPA no cuentan en iPhone, y viceversa.
+/// cambios). Las versiones sin IPA no cuentan en iPhone, y viceversa. Con
+/// [platform], las notas del otro sistema se quitan y una versión cuyos
+/// cambios eran todos para el otro sistema no cuenta como actualización.
 List<AppRelease> newerReleases(
   List<dynamic> releases,
   int installed, {
   String suffix = '.apk',
+  NotePlatform? platform,
 }) {
   final found = <int, AppRelease>{};
   for (final r in releases.whereType<Map<String, dynamic>>()) {
@@ -124,11 +157,17 @@ List<AppRelease> newerReleases(
         .where((a) => '${a['name']}'.endsWith(suffix))
         .firstOrNull;
     if (file == null || build <= installed) continue;
+    final all = releaseNotes(r['body'] as String?);
+    final notes = [
+      for (final line in all)
+        if (ReleaseNote.parse(line).appliesTo(platform)) line,
+    ];
+    if (all.isNotEmpty && notes.isEmpty) continue; // Solo era para el otro.
     found[build] = AppRelease(
       build: build,
       fileUrl: file['browser_download_url'] as String,
       pageUrl: r['html_url'] as String?,
-      notes: releaseNotes(r['body'] as String?),
+      notes: notes,
       publishedAt: DateTime.tryParse('${r['published_at']}'),
     );
   }
@@ -218,8 +257,17 @@ class Updater {
     final suffix = updateFileSuffix;
     return UpdateCheck(
       installed: installed,
-      release: newestRelease(releases, suffix: suffix),
-      missed: newerReleases(releases, installed, suffix: suffix),
+      release: newestRelease(
+        releases,
+        suffix: suffix,
+        platform: currentNotePlatform,
+      ),
+      missed: newerReleases(
+        releases,
+        installed,
+        suffix: suffix,
+        platform: currentNotePlatform,
+      ),
     );
   }
 

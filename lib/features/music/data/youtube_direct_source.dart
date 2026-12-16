@@ -490,8 +490,8 @@ class YoutubeDirectSource implements MusicSource, ArtistCatalog, AlbumCatalog {
     }
   }
 
-  /// Enlaces del cliente iOS de YouTube: primero el audio AAC (m4a) directo
-  /// y, de reserva, la lista HLS de solo audio.
+  /// Enlaces del cliente iOS de YouTube: primero la lista HLS de solo audio
+  /// y, de reserva, el audio AAC (m4a) directo.
   Future<List<MediaLink>> _iosClientLinks(
     String videoId,
     List<String>? errors,
@@ -523,6 +523,14 @@ class YoutubeDirectSource implements MusicSource, ArtistCatalog, AlbumCatalog {
         );
       }
       final links = <MediaLink>[];
+      // Primero HLS: el m4a directo de este cliente se corta (403) pasado el
+      // primer MB sin el código anti-bots de YouTube (la canción se detenía
+      // a los ~39 s y no volvía a sonar tras pausar). HLS no lo pide.
+      final hls = data['hlsManifestUrl'] as String?;
+      if (hls != null) {
+        final audio = await _hlsAudioPlaylist(Uri.parse(hls), headers);
+        links.add(MediaLink(audio ?? Uri.parse(hls), label: 'ios-hls'));
+      }
       final formats =
           (data['adaptiveFormats'] as List? ?? const [])
               .whereType<Map<String, dynamic>>()
@@ -545,11 +553,6 @@ class YoutubeDirectSource implements MusicSource, ArtistCatalog, AlbumCatalog {
             label: 'ios',
           ),
         );
-      }
-      final hls = data['hlsManifestUrl'] as String?;
-      if (hls != null) {
-        final audio = await _hlsAudioPlaylist(Uri.parse(hls), headers);
-        links.add(MediaLink(audio ?? Uri.parse(hls), label: 'ios-hls'));
       }
       return links;
     } catch (e) {
