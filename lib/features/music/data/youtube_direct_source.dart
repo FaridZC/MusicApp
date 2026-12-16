@@ -459,6 +459,12 @@ class YoutubeDirectSource implements MusicSource, ArtistCatalog, AlbumCatalog {
         errors?.add('NewPipe: ${'$e'.split('\n').first}');
       }
     }
+    // Cliente "iOS" de YouTube: sus enlaces no piden el código anti-bots que
+    // hace fallar a los demás (403), y trae HLS, que el iPhone reproduce
+    // de forma nativa. Es la vía principal en iPhone (sin NewPipe).
+    for (final l in await _iosClientLinks(videoId, errors)) {
+      if (seen.add(l.url)) yield l;
+    }
     for (final (name, clients) in _streamClients) {
       final yt.StreamManifest manifest;
       try {
@@ -481,6 +487,93 @@ class YoutubeDirectSource implements MusicSource, ArtistCatalog, AlbumCatalog {
     }
     for (final l in muxed) {
       if (seen.add(l.url)) yield l;
+    }
+  }
+
+  /// Enlaces del cliente iOS de YouTube: primero la lista HLS de solo audio
+  /// y, de reserva, el audio AAC (m4a) directo.
+  Future<List<MediaLink>> _iosClientLinks(
+    String videoId,
+    List<String>? errors,
+  ) async {
+    final client = yt.YoutubeApiClient.ios;
+    final info = (client.payload['context'] as Map)['client'] as Map;
+    final userAgent = info['userAgent'] as String;
+    final headers = {'User-Agent': userAgent};
+    try {
+      final res = await _http
+          .post(
+            Uri.parse(client.apiUrl),
+            headers: {
+              ...headers,
+              'Content-Type': 'application/json',
+              'X-Youtube-Client-Name': '5',
+              'X-Youtube-Client-Version': '${info['clientVersion']}',
+              'Origin': 'https://www.youtube.com',
+            },
+            body: jsonEncode({...client.payload, 'videoId': videoId}),
+          )
+          .timeout(const Duration(seconds: 15));
+      final json = jsonDecode(res.body) as Map<String, dynamic>;
+      final status = json['playabilityStatus'] as Map<String, dynamic>?;
+      final data = json['streamingData'] as Map<String, dynamic>?;
+      if (data == null) {
+        throw Exception(
+          status?['reason'] ?? status?['status'] ?? res.statusCode,
+        );
+      }
+      final links = <MediaLink>[];
+      // Primero HLS: el m4a directo de este cliente se corta (403) pasado el
+      // primer MB sin el código anti-bots de YouTube (la canción se detenía
+      // a los ~39 s y no volvía a sonar tras pausar). HLS no lo pide.
+      final hls = data['hlsManifestUrl'] as String?;
+      if (hls != null) {
+        final audio = await _hlsAudioPlaylist(Uri.parse(hls), headers);
+        links.add(MediaLink(audio ?? Uri.parse(hls), label: 'ios-hls'));
+      }
+      final formats =
+          (data['adaptiveFormats'] as List? ?? const [])
+              .whereType<Map<String, dynamic>>()
+              .where(
+                (f) =>
+                    f['url'] is String &&
+                    '${f['mimeType']}'.startsWith('audio/mp4'),
+              )
+              .toList()
+            ..sort(
+              (a, b) => ((b['bitrate'] as num?) ?? 0).compareTo(
+                (a['bitrate'] as num?) ?? 0,
+              ),
+            );
+      for (final f in formats.take(1)) {
+        links.add(
+          MediaLink(
+            Uri.parse(f['url'] as String),
+            headers: headers,
+            label: 'ios',
+          ),
+        );
+      }
+      return links;
+    } catch (e) {
+      errors?.add('ios: ${'$e'.split('\n').first}');
+      return const [];
+    }
+  }
+
+  /// De la lista HLS maestra, la de solo audio de mejor calidad (AAC 128k,
+  /// grupo 234; si no, la que haya). Así no se baja video.
+  Future<Uri?> _hlsAudioPlaylist(
+    Uri master,
+    Map<String, String> headers,
+  ) async {
+    try {
+      final res = await _http
+          .get(master, headers: headers)
+          .timeout(const Duration(seconds: 10));
+      return hlsAudioPlaylist(res.body);
+    } catch (_) {
+      return null;
     }
   }
 
@@ -565,4 +658,18 @@ Album? albumFromMap(Map<String, dynamic> m) {
         : sizedArtwork(thumb.startsWith('//') ? 'https:$thumb' : thumb, 544),
     trackCount: count == null || count <= 0 ? null : count,
   );
+}
+
+/// Lee una lista HLS maestra de YouTube y devuelve la lista de solo audio de
+/// mejor calidad (grupo 234 = AAC 128k, 233 = AAC 48k), o null si no hay.
+Uri? hlsAudioPlaylist(String master) {
+  final audio = RegExp(r'^#EXT-X-MEDIA:(.*TYPE=AUDIO.*)$', multiLine: true);
+  final found = <String, Uri>{};
+  for (final m in audio.allMatches(master)) {
+    final attrs = m.group(1)!;
+    final uri = RegExp(r'URI="([^"]+)"').firstMatch(attrs)?.group(1);
+    final group = RegExp(r'GROUP-ID="([^"]+)"').firstMatch(attrs)?.group(1);
+    if (uri != null) found[group ?? ''] = Uri.parse(uri);
+  }
+  return found['234'] ?? found['233'] ?? found.values.firstOrNull;
 }

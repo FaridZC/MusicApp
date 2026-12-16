@@ -29,10 +29,13 @@ Future<void> main() async {
       publishableKey: AppConfig.supabaseKey,
     );
   }
-  // En Android la música sigue con la pantalla apagada (modo personal).
-  final background = !kIsWeb && defaultTargetPlatform == TargetPlatform.android
-      ? await BackgroundAudio.start()
-      : null;
+  // En Android y iPhone la música sigue con la pantalla apagada (modo
+  // personal): solo audio, con los controles del sistema.
+  final mobile =
+      !kIsWeb &&
+      (defaultTargetPlatform == TargetPlatform.android ||
+          defaultTargetPlatform == TargetPlatform.iOS);
+  final background = mobile ? await BackgroundAudio.start() : null;
   runApp(
     ProviderScope(
       overrides: [backgroundAudioProvider.overrideWithValue(background)],
