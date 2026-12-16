@@ -131,7 +131,7 @@ Pantallas sueltas: `/login`, `/social/actividad`, `/crear` (editor a pantalla co
 - `tool/karaoke_check.dart`: prueba manual de la separación en escritorio con la librería de sherpa-onnx para Linux.
 - `android/app/src/main/kotlin/.../CrashLog.kt`: guarda el error de un cierre inesperado (canal `musicapp/crash`).
 - `android/app/src/main/res/raw/keep.xml`: evita que al compilar se borren los íconos de la notificación (sin él, en Android 9 los botones no se ven). Íconos en PNG en `res/drawable-*dpi/ic_stat_music.png` e `ic_notif_favorite*.png` (no usar vectores: en EMUI de Huawei los íconos vectoriales en la notificación pueden cerrar la app).
-- `ios/`: proyecto de iPhone (`Info.plist`: audio en segundo plano, permisos de micrófono/fotos/cámara, `NSAllowsArbitraryLoads` para el proxy de just_audio; `Podfile` con iOS 15).
+- `ios/`: proyecto de iPhone (`Info.plist`: audio en segundo plano, permisos de micrófono/fotos/cámara, `NSAllowsArbitraryLoads` para el proxy de just_audio; iOS 15; los plugins entran por Swift Package Manager, sin CocoaPods ni `Podfile`).
 - `env.json` (no se sube): claves; ver README.
 
 ## Convenciones
