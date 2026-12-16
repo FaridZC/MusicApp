@@ -7,21 +7,27 @@ import 'package:ota_update/ota_update.dart';
 import 'package:package_info_plus/package_info_plus.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
-/// Repositorio público donde GitHub Actions publica cada APK ("build-N").
+/// Repositorio público donde GitHub Actions publica cada APK e IPA ("build-N").
 const updatesRepo = 'FaridZC/MusicApp';
 
 /// Una versión publicada en GitHub Releases.
 class AppRelease {
   const AppRelease({
     required this.build,
-    required this.apkUrl,
+    required this.fileUrl,
     required this.notes,
     required this.publishedAt,
+    this.pageUrl,
   });
 
-  /// Número de "build-N": es el mismo número de versión del APK.
+  /// Número de "build-N": es el mismo número de versión del APK y del IPA.
   final int build;
-  final String apkUrl;
+
+  /// Enlace de descarga del archivo de este sistema (.apk o .ipa).
+  final String fileUrl;
+
+  /// Página de la versión en GitHub (en iPhone se abre para bajar el IPA).
+  final String? pageUrl;
 
   /// Qué cambió (líneas útiles del mensaje del commit).
   final List<String> notes;
@@ -90,28 +96,38 @@ class ReleaseNote {
   }
 }
 
-/// Lee la respuesta de `GET /repos/{repo}/releases` y devuelve la versión
-/// más nueva que trae un APK, o null si no hay ninguna.
-AppRelease? newestRelease(List<dynamic> releases) =>
-    newerReleases(releases, 0).firstOrNull;
+/// Archivo de instalación de este sistema: '.ipa' en iPhone, '.apk' en el resto.
+String get updateFileSuffix =>
+    !kIsWeb && defaultTargetPlatform == TargetPlatform.iOS ? '.ipa' : '.apk';
 
-/// Todas las versiones con APK más nuevas que [installed], de la más nueva a
-/// la más vieja (las que el usuario se saltó también, con sus cambios).
-List<AppRelease> newerReleases(List<dynamic> releases, int installed) {
+/// Lee la respuesta de `GET /repos/{repo}/releases` y devuelve la versión
+/// más nueva que trae un archivo [suffix] (.apk o .ipa), o null si no hay.
+AppRelease? newestRelease(List<dynamic> releases, {String suffix = '.apk'}) =>
+    newerReleases(releases, 0, suffix: suffix).firstOrNull;
+
+/// Todas las versiones con archivo [suffix] más nuevas que [installed], de la
+/// más nueva a la más vieja (las que el usuario se saltó también, con sus
+/// cambios). Las versiones sin IPA no cuentan en iPhone, y viceversa.
+List<AppRelease> newerReleases(
+  List<dynamic> releases,
+  int installed, {
+  String suffix = '.apk',
+}) {
   final found = <int, AppRelease>{};
   for (final r in releases.whereType<Map<String, dynamic>>()) {
     if (r['draft'] == true) continue;
     final match = RegExp(r'^build-(\d+)$').firstMatch('${r['tag_name']}');
     if (match == null) continue;
     final build = int.parse(match.group(1)!);
-    final apk = (r['assets'] as List? ?? const [])
+    final file = (r['assets'] as List? ?? const [])
         .whereType<Map<String, dynamic>>()
-        .where((a) => '${a['name']}'.endsWith('.apk'))
+        .where((a) => '${a['name']}'.endsWith(suffix))
         .firstOrNull;
-    if (apk == null || build <= installed) continue;
+    if (file == null || build <= installed) continue;
     found[build] = AppRelease(
       build: build,
-      apkUrl: apk['browser_download_url'] as String,
+      fileUrl: file['browser_download_url'] as String,
+      pageUrl: r['html_url'] as String?,
       notes: releaseNotes(r['body'] as String?),
       publishedAt: DateTime.tryParse('${r['published_at']}'),
     );
@@ -136,8 +152,16 @@ List<String> releaseNotes(String? body) {
   ];
 }
 
-/// Busca actualizaciones solo en el APK de Android (en la web no hace falta).
+/// Busca actualizaciones en Android (APK) y en iPhone (IPA para Sideloadly).
+/// En la web no hace falta.
 bool get updatesSupported =>
+    !kIsWeb &&
+    (defaultTargetPlatform == TargetPlatform.android ||
+        defaultTargetPlatform == TargetPlatform.iOS);
+
+/// En iPhone una app no puede instalarse sola: solo avisa y abre la descarga
+/// del IPA, que se vuelve a instalar con Sideloadly desde la computadora.
+bool get selfInstallSupported =>
     !kIsWeb && defaultTargetPlatform == TargetPlatform.android;
 
 class UpdateCheck {
@@ -191,10 +215,11 @@ class Updater {
     final releases = jsonDecode(res.body) as List<dynamic>;
     final prefs = await SharedPreferences.getInstance();
     await prefs.setInt(_lastCheckKey, DateTime.now().millisecondsSinceEpoch);
+    final suffix = updateFileSuffix;
     return UpdateCheck(
       installed: installed,
-      release: newestRelease(releases),
-      missed: newerReleases(releases, installed),
+      release: newestRelease(releases, suffix: suffix),
+      missed: newerReleases(releases, installed, suffix: suffix),
     );
   }
 
@@ -223,7 +248,7 @@ class Updater {
 
   /// Descarga el APK y abre el instalador de Android.
   Stream<OtaEvent> install(AppRelease release) => OtaUpdate().execute(
-    release.apkUrl,
+    release.fileUrl,
     destinationFilename: 'music-app-${release.build}.apk',
   );
 

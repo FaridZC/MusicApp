@@ -1,7 +1,7 @@
 # Music App
 
 App de música con una sección social estilo Instagram. Hecha en Flutter para
-web, Android y escritorio (iOS más adelante), con Supabase como backend y
+web, Android, iPhone (IPA para Sideloadly) y escritorio, con Supabase como backend y
 YouTube como primera fuente de música.
 
 ## Estructura

@@ -5,15 +5,26 @@ import 'package:music_app/features/settings/update_sheet.dart';
 import 'package:music_app/core/updater.dart';
 import 'package:music_app/features/social/data/social_repository.dart';
 
-Map<String, dynamic> rel(String tag, {bool apk = true, String body = ''}) => {
+Map<String, dynamic> rel(
+  String tag, {
+  bool apk = true,
+  bool ipa = false,
+  String body = '',
+}) => {
   'tag_name': tag,
   'body': body,
+  'html_url': 'https://github.com/x/releases/tag/$tag',
   'published_at': '2026-12-14T01:08:24Z',
   'assets': [
     if (apk)
       {
         'name': 'music-app.apk',
         'browser_download_url': 'https://example.com/$tag.apk',
+      },
+    if (ipa)
+      {
+        'name': 'music-app.ipa',
+        'browser_download_url': 'https://example.com/$tag.ipa',
       },
   ],
 };
@@ -27,7 +38,16 @@ void main() {
       rel('v1.0'),
     ]);
     expect(r?.build, 25);
-    expect(r?.apkUrl, 'https://example.com/build-25.apk');
+    expect(r?.fileUrl, 'https://example.com/build-25.apk');
+  });
+
+  test('en iPhone solo cuentan las versiones que traen IPA', () {
+    final releases = [rel('build-40'), rel('build-38', ipa: true)];
+    final r = newestRelease(releases, suffix: '.ipa');
+    expect(r?.build, 38);
+    expect(r?.fileUrl, 'https://example.com/build-38.ipa');
+    expect(r?.pageUrl, 'https://github.com/x/releases/tag/build-38');
+    expect(newestRelease(releases)?.build, 40);
   });
 
   test('sin versiones con APK no hay actualización', () {

@@ -4,13 +4,15 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:ota_update/ota_update.dart';
+import 'package:url_launcher/url_launcher.dart';
 
 import '../../core/messenger.dart';
 import '../../core/updater.dart';
 import '../../shared/app_sheet.dart';
 
 /// Ventana "Buscar actualizaciones": revisa GitHub Releases y, si hay una
-/// versión nueva, la descarga y abre el instalador de Android.
+/// versión nueva, la descarga y abre el instalador de Android. En iPhone
+/// abre la descarga del IPA para instalarlo otra vez con Sideloadly.
 Future<void> checkForUpdates(BuildContext context, {UpdateCheck? known}) =>
     showAppSheet<void>(
       context: context,
@@ -83,7 +85,21 @@ class _UpdateSheetState extends ConsumerState<_UpdateSheet> {
     }
   }
 
+  /// iPhone: la app no puede instalarse sola; abre la versión en GitHub
+  /// para bajar el IPA.
+  Future<void> _openDownload(AppRelease release) async {
+    final url = Uri.parse(release.pageUrl ?? release.fileUrl);
+    final ok = await launchUrl(url, mode: LaunchMode.externalApplication);
+    if (!ok && mounted) {
+      setState(() => _error = 'No se pudo abrir la descarga.');
+    }
+  }
+
   void _install(AppRelease release) {
+    if (!selfInstallSupported) {
+      _openDownload(release);
+      return;
+    }
     setState(() {
       _progress = 0;
       _error = null;
@@ -189,11 +205,24 @@ class _UpdateSheetState extends ConsumerState<_UpdateSheet> {
                 Text(_error!, style: TextStyle(color: scheme.error)),
                 const SizedBox(height: 12),
               ],
+              if (!selfInstallSupported) ...[
+                Text(
+                  'En iPhone la app no puede actualizarse sola: descarga el '
+                  'archivo .ipa e instálalo otra vez con Sideloadly desde tu '
+                  'computadora. Tus datos se conservan.',
+                  style: text.bodySmall?.copyWith(
+                    color: scheme.onSurfaceVariant,
+                  ),
+                ),
+                const SizedBox(height: 12),
+              ],
               SizedBox(
                 width: double.infinity,
                 child: FilledButton.icon(
                   icon: const Icon(Icons.download_rounded),
-                  label: const Text('Actualizar'),
+                  label: Text(
+                    selfInstallSupported ? 'Actualizar' : 'Descargar .ipa',
+                  ),
                   onPressed: () => _install(release),
                 ),
               ),
