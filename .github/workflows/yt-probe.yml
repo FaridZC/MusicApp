@@ -1,0 +1,16 @@
+name: Prueba de YouTube (temporal)
+on:
+  push:
+    branches: ["claude/project-thread-883che"]
+    paths: ["tool/yt_probe.dart"]
+jobs:
+  probe:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v6
+      - uses: subosito/flutter-action@v2
+        with:
+          channel: stable
+          cache: true
+      - run: flutter pub get
+      - run: dart run tool/yt_probe.dart
