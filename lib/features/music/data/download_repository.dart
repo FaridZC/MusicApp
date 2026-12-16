@@ -69,12 +69,22 @@ class DownloadRepository {
   Future<File> _index() async => File('${(await _dir()).path}/indice.json');
 
   Future<List<DownloadedTrack>> list() async {
+    final dir = await _dir();
     final f = await _index();
     if (!f.existsSync()) return [];
+    // En iPhone la carpeta de la app cambia de ruta con cada actualización:
+    // los archivos se buscan por su nombre dentro de la carpeta actual.
+    String here(String path) => '${dir.path}/${path.split('/').last}';
     try {
       return [
         for (final j in jsonDecode(await f.readAsString()) as List)
-          DownloadedTrack.fromJson(j as Map<String, dynamic>),
+          if (DownloadedTrack.fromJson(j as Map<String, dynamic>) case final d)
+            DownloadedTrack(
+              track: d.track,
+              audioPath: here(d.audioPath),
+              artPath: d.artPath == null ? null : here(d.artPath!),
+              bytes: d.bytes,
+            ),
       ].where((d) => File(d.audioPath).existsSync()).toList();
     } catch (_) {
       return [];
@@ -100,6 +110,10 @@ class DownloadRepository {
       // Las listas HLS (iPhone) son para escuchar en línea, no un archivo.
       if (link.url.path.endsWith('.m3u8')) continue;
       final ext = link.url.query.contains('webm') ? 'webm' : 'm4a';
+      // El iPhone no reproduce webm: solo se guarda m4a (AAC).
+      if (ext == 'webm' && defaultTargetPlatform == TargetPlatform.iOS) {
+        continue;
+      }
       final file = File('${dir.path}/$name.$ext');
       try {
         final bytes = await _fetch(link, file, progress);
@@ -216,9 +230,12 @@ class DownloadsState {
   List<Track> get tracks => [for (final d in items.values) d.track];
 }
 
-/// Descargas solo en Android (allí se obtienen los enlaces del audio).
+/// Descargas en Android y en iPhone/iPad (en la web y la computadora, no).
 final downloadsSupportedProvider = Provider<bool>(
-  (ref) => NewPipeStreams.supported,
+  (ref) =>
+      !kIsWeb &&
+      (defaultTargetPlatform == TargetPlatform.android ||
+          defaultTargetPlatform == TargetPlatform.iOS),
 );
 
 final downloadRepositoryProvider = Provider<DownloadRepository>(

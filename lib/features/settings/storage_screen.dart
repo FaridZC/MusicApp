@@ -163,9 +163,11 @@ class _StorageBody extends ConsumerWidget {
     };
     final karaokeTracks = usage.karaokeTracks.entries.toList()
       ..sort((a, b) => b.value.compareTo(a.value));
+    // El karaoke solo existe en Android: en iPhone no se muestra.
+    final showKaraoke = KaraokeController.supported || usage.karaoke > 0;
     final parts = [
       ('Canciones', usage.downloads, scheme.primary),
-      ('Karaoke', usage.karaoke, scheme.tertiary),
+      if (showKaraoke) ('Karaoke', usage.karaoke, scheme.tertiary),
       ('Caché', usage.cache, scheme.secondary),
       ('Otros', usage.other, scheme.outline),
     ];
@@ -246,57 +248,59 @@ class _StorageBody extends ConsumerWidget {
           ],
         ),
 
-        // Karaoke.
-        _Section(
-          icon: Icons.mic_rounded,
-          title: 'Karaoke',
-          subtitle: usage.karaoke == 0
-              ? 'Nada guardado'
-              : formatBytes(usage.karaoke),
-          actionLabel: usage.karaoke == 0 ? null : 'Borrar todo',
-          onAction: () async {
-            final ok = await _confirm(
-              context,
-              '¿Borrar todo el karaoke?',
-              'Se borran el modelo de IA y las canciones preparadas. '
-                  'Se vuelven a descargar y preparar al usar el karaoke.',
-            );
-            if (!ok) return;
-            await ref.read(karaokeProvider.notifier).removeAll();
-            showAppMessage('Karaoke borrado');
-            refresh();
-          },
-          children: [
-            if (usage.karaokeModel > 0)
-              _ItemTile(
-                leading: const _IconBox(Icons.memory_rounded),
-                title: 'Modelo de IA',
-                subtitle:
-                    '${formatBytes(usage.karaokeModel)} · se vuelve a '
-                    'descargar si lo necesitas',
-                onDelete: () async {
-                  await ref.read(karaokeProvider.notifier).removeModel();
-                  refresh();
-                },
-              ),
-            for (final e in karaokeTracks)
-              _ItemTile(
-                leading: names[e.key] == null
-                    ? const _IconBox(Icons.music_note_rounded)
-                    : Artwork(
-                        names[e.key]!.track.artworkUrl,
-                        size: 44,
-                        radius: 8,
-                      ),
-                title: names[e.key]?.track.title ?? 'Canción ya no descargada',
-                subtitle: 'Voz y música separadas · ${formatBytes(e.value)}',
-                onDelete: () async {
-                  await ref.read(karaokeProvider.notifier).removeTrack(e.key);
-                  refresh();
-                },
-              ),
-          ],
-        ),
+        // Karaoke (solo Android).
+        if (showKaraoke)
+          _Section(
+            icon: Icons.mic_rounded,
+            title: 'Karaoke',
+            subtitle: usage.karaoke == 0
+                ? 'Nada guardado'
+                : formatBytes(usage.karaoke),
+            actionLabel: usage.karaoke == 0 ? null : 'Borrar todo',
+            onAction: () async {
+              final ok = await _confirm(
+                context,
+                '¿Borrar todo el karaoke?',
+                'Se borran el modelo de IA y las canciones preparadas. '
+                    'Se vuelven a descargar y preparar al usar el karaoke.',
+              );
+              if (!ok) return;
+              await ref.read(karaokeProvider.notifier).removeAll();
+              showAppMessage('Karaoke borrado');
+              refresh();
+            },
+            children: [
+              if (usage.karaokeModel > 0)
+                _ItemTile(
+                  leading: const _IconBox(Icons.memory_rounded),
+                  title: 'Modelo de IA',
+                  subtitle:
+                      '${formatBytes(usage.karaokeModel)} · se vuelve a '
+                      'descargar si lo necesitas',
+                  onDelete: () async {
+                    await ref.read(karaokeProvider.notifier).removeModel();
+                    refresh();
+                  },
+                ),
+              for (final e in karaokeTracks)
+                _ItemTile(
+                  leading: names[e.key] == null
+                      ? const _IconBox(Icons.music_note_rounded)
+                      : Artwork(
+                          names[e.key]!.track.artworkUrl,
+                          size: 44,
+                          radius: 8,
+                        ),
+                  title:
+                      names[e.key]?.track.title ?? 'Canción ya no descargada',
+                  subtitle: 'Voz y música separadas · ${formatBytes(e.value)}',
+                  onDelete: () async {
+                    await ref.read(karaokeProvider.notifier).removeTrack(e.key);
+                    refresh();
+                  },
+                ),
+            ],
+          ),
 
         // Caché.
         _Section(

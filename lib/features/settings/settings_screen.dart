@@ -3,6 +3,8 @@ import 'package:material_ui/material_ui.dart';
 
 import 'package:go_router/go_router.dart';
 
+import '../music/karaoke/karaoke_controller.dart';
+
 import '../../core/config.dart';
 import '../music/data/download_repository.dart';
 import '../../core/updater.dart';
@@ -77,7 +79,9 @@ class SettingsScreen extends ConsumerWidget {
               index: i++,
               icon: Icons.storage_rounded,
               label: 'Almacenamiento',
-              subtitle: 'Descargas, karaoke y caché',
+              subtitle: KaraokeController.supported
+                  ? 'Descargas, karaoke y caché'
+                  : 'Descargas y caché',
               onTap: () => context.push('/ajustes/almacenamiento'),
             ),
           if (updatesSupported)

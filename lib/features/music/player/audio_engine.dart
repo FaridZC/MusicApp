@@ -168,6 +168,7 @@ class AudioEngine implements PlaybackEngine, RemoteControls {
     _subs.add(
       _player.positionStream.listen((p) {
         if (p > Duration.zero) _lastPosition = p;
+        _checkEnd(p);
       }),
     );
     _subs.add(
@@ -447,8 +448,32 @@ class AudioEngine implements PlaybackEngine, RemoteControls {
   /// solo avisamos la primera vez, si no la cola avanzaba dos canciones.
   bool _completed = false;
 
+  /// En iPhone, con el enlace directo de YouTube, el reproductor de Apple a
+  /// veces no avisa que la canción terminó: el contador sigue avanzando y la
+  /// siguiente no empieza. Si pasamos el final, la damos por terminada.
+  void _checkEnd(Duration position) {
+    final track = _current;
+    if (defaultTargetPlatform != TargetPlatform.iOS) return;
+    if (track == null || _completed || !active || !_player.playing) return;
+    final total = _player.duration ?? track.duration;
+    if (total == null || total <= Duration.zero) return;
+    if (position < total + const Duration(milliseconds: 800)) return;
+    _completed = true;
+    _endedEarly = true;
+    unawaited(_player.pause());
+    _emit(EngineStatus.ended);
+  }
+
+  /// [_checkEnd] dio la canción por terminada (y la pausó): esa pausa no se
+  /// anuncia, para no tapar el "terminó".
+  bool _endedEarly = false;
+
   void _onState(PlayerState s) {
     if (_current == null) return;
+    if (_endedEarly) {
+      if (s.processingState == ProcessingState.ready && !s.playing) return;
+      _endedEarly = false;
+    }
     final completed = s.processingState == ProcessingState.completed;
     if (completed && _completed) return;
     _completed = completed;
