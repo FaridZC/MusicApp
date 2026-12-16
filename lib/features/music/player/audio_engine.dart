@@ -449,15 +449,25 @@ class AudioEngine implements PlaybackEngine, RemoteControls {
   bool _completed = false;
 
   /// En iPhone, con el enlace directo de YouTube, el reproductor de Apple a
-  /// veces no avisa que la canción terminó: el contador sigue avanzando y la
-  /// siguiente no empieza. Si pasamos el final, la damos por terminada.
-  void _checkEnd(Duration position) {
-    final track = _current;
+  /// veces no avisa que la canción terminó: el contador sigue avanzando (cree
+  /// que dura más) y la siguiente no empieza. Se usa la duración que ve la
+  /// persona (la de la canción, no la que reporta el reproductor): al pasarla,
+  /// la canción se da por terminada.
+  void _checkEnd(Duration position, {bool stopped = false}) {
     if (defaultTargetPlatform != TargetPlatform.iOS) return;
-    if (track == null || _completed || !active || !_player.playing) return;
-    final total = _player.duration ?? track.duration;
-    if (total == null || total <= Duration.zero) return;
-    if (position < total + const Duration(milliseconds: 800)) return;
+    final track = _current;
+    if (track == null || _completed || !active || _opening) return;
+    final known = track.duration;
+    final total = (known != null && known > Duration.zero)
+        ? known
+        : _player.duration;
+    if (total == null || total < const Duration(seconds: 5)) return;
+    // Sonando: un segundo de margen. Detenido por el sistema: ya llegó.
+    final margin = stopped
+        ? const Duration(seconds: -1)
+        : const Duration(milliseconds: 600);
+    if (position < total + margin) return;
+    if (!stopped && !_player.playing) return;
     _completed = true;
     _endedEarly = true;
     unawaited(_player.pause());
@@ -467,6 +477,7 @@ class AudioEngine implements PlaybackEngine, RemoteControls {
   /// [_checkEnd] dio la canción por terminada (y la pausó): esa pausa no se
   /// anuncia, para no tapar el "terminó".
   bool _endedEarly = false;
+  bool _wasPlaying = false;
 
   void _onState(PlayerState s) {
     if (_current == null) return;
@@ -474,6 +485,15 @@ class AudioEngine implements PlaybackEngine, RemoteControls {
       if (s.processingState == ProcessingState.ready && !s.playing) return;
       _endedEarly = false;
     }
+    // AVPlayer se detuvo solo al final sin decir "completed".
+    if (s.processingState == ProcessingState.ready &&
+        !s.playing &&
+        _player.playing == false &&
+        _wasPlaying) {
+      _checkEnd(_player.position, stopped: true);
+      if (_endedEarly) return;
+    }
+    _wasPlaying = s.playing;
     final completed = s.processingState == ProcessingState.completed;
     if (completed && _completed) return;
     _completed = completed;

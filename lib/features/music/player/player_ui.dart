@@ -29,7 +29,7 @@ const _fullPlayerChrome = 56.0 + 16 + 360;
 
 /// Margen a cada lado de la portada en el reproductor completo, y espacio
 /// entre portadas del carrusel: lo que sobra deja asomar la siguiente.
-const _artMargin = 32.0;
+const _artMargin = 56.0;
 const _artGap = 12.0;
 
 /// Resorte de abrir y cerrar el reproductor.
@@ -76,10 +76,17 @@ class _PlayerHostState extends ConsumerState<PlayerHost>
   void initState() {
     super.initState();
     _open.value = ref.read(playerProvider).expanded ? 1 : 0;
+    _open.addListener(_syncFrosted);
+    _syncFrosted();
   }
+
+  /// Las ventanas que se abren con el reproductor completo son de vidrio.
+  void _syncFrosted() => frostedSheets.value = _open.value > 0.5;
 
   @override
   void dispose() {
+    _open.removeListener(_syncFrosted);
+    frostedSheets.value = false;
     _open.dispose();
     _drop.dispose();
     super.dispose();
@@ -519,7 +526,7 @@ class _ArtCarouselState extends ConsumerState<_ArtCarousel> {
                 : index.toDouble();
             // 1 al centro, más chica a los lados.
             final away = (page - i).abs().clamp(0.0, 1.0);
-            final scale = 1 - 0.12 * Curves.easeOut.transform(away);
+            final scale = 1 - 0.08 * Curves.easeOut.transform(away);
             return Transform.scale(scale: scale, child: child);
           },
           child: Center(
@@ -734,28 +741,37 @@ class FullPlayer extends ConsumerWidget {
     final canDownload = ref.watch(downloadsSupportedProvider);
     final progress = downloads.progressOf(track);
     final remaining = s.duration - s.position;
+    // Color de acento: el de la portada (aclarado), no el del tema.
+    final accent = tint == null
+        ? scheme.primary
+        : Color.lerp(
+            tint,
+            Theme.of(context).brightness == Brightness.dark
+                ? Colors.white
+                : Colors.black,
+            0.35,
+          )!;
 
     Widget reveal(double start, Widget child) =>
         _Reveal(animation: this.reveal, start: start, child: child);
 
     final glassTheme = GlassTheme.of(context);
-    final glass = glassTheme.enabled;
 
-    // Fila de botones de abajo; en Cristal va en una cápsula de vidrio.
-    Widget extras(Widget row) => !glass
-        ? row
-        : Padding(
-            padding: const EdgeInsets.symmetric(horizontal: 24),
-            child: GlassSurface(
-              borderRadius: BorderRadius.circular(30),
-              opacity: 0.35,
-              shadow: false,
-              child: Padding(
-                padding: const EdgeInsets.symmetric(vertical: 2),
-                child: row,
-              ),
-            ),
-          );
+    // Fila de botones de abajo, en una cápsula de vidrio.
+    Widget extras(Widget row) => Padding(
+      padding: const EdgeInsets.symmetric(horizontal: 24),
+      child: GlassSurface(
+        borderRadius: BorderRadius.circular(30),
+        opacity: 0.14,
+        shadow: false,
+        always: true,
+        neutral: true,
+        child: Padding(
+          padding: const EdgeInsets.symmetric(vertical: 2),
+          child: row,
+        ),
+      ),
+    );
 
     return Material(
       child: TweenAnimationBuilder<Color?>(
@@ -797,8 +813,9 @@ class FullPlayer extends ConsumerWidget {
                     child: Row(
                       children: [
                         const SizedBox(width: 6),
-                        GlassIconButton(
+                        _PlayerButton(
                           tooltip: 'Cerrar',
+                          size: 44,
                           iconSize: 30,
                           icon: const Icon(Icons.keyboard_arrow_down_rounded),
                           onPressed: player.collapse,
@@ -810,8 +827,9 @@ class FullPlayer extends ConsumerWidget {
                             style: TextStyle(letterSpacing: 2, fontSize: 13),
                           ),
                         ),
-                        GlassIconButton(
+                        _PlayerButton(
                           tooltip: 'Opciones',
+                          size: 44,
                           icon: const Icon(Icons.more_vert),
                           onPressed: () => showTrackMenu(context, ref, track),
                         ),
@@ -898,7 +916,7 @@ class FullPlayer extends ConsumerWidget {
                                           ? Icons.favorite
                                           : Icons.favorite_border,
                                       key: ValueKey(fav),
-                                      color: fav ? scheme.primary : null,
+                                      color: fav ? accent : null,
                                     ),
                                   ),
                                   onPressed: () => ref
@@ -914,24 +932,19 @@ class FullPlayer extends ConsumerWidget {
                           Column(
                             children: [
                               Padding(
-                                padding: const EdgeInsets.symmetric(
-                                  horizontal: 12,
+                                padding: const EdgeInsets.fromLTRB(
+                                  24,
+                                  8,
+                                  24,
+                                  8,
                                 ),
-                                child: SliderTheme(
-                                  data: SliderTheme.of(context).copyWith(
-                                    trackHeight: 5,
-                                    thumbShape: const RoundSliderThumbShape(
-                                      enabledThumbRadius: 7,
-                                    ),
-                                  ),
-                                  child: Slider(
-                                    value: s.position.inMilliseconds
-                                        .clamp(0, maxMs)
-                                        .toDouble(),
-                                    max: maxMs,
-                                    onChanged: (v) => player.seek(
-                                      Duration(milliseconds: v.round()),
-                                    ),
+                                child: _ProgressBar(
+                                  value: s.position.inMilliseconds
+                                      .clamp(0, maxMs)
+                                      .toDouble(),
+                                  max: maxMs,
+                                  onSeek: (v) => player.seek(
+                                    Duration(milliseconds: v.round()),
                                   ),
                                 ),
                               ),
@@ -958,22 +971,25 @@ class FullPlayer extends ConsumerWidget {
                           Row(
                             mainAxisAlignment: MainAxisAlignment.spaceEvenly,
                             children: [
-                              IconButton(
+                              _PlayerButton(
                                 tooltip: 'Aleatorio',
+                                size: 44,
+                                active: s.shuffle,
                                 icon: Icon(
                                   Icons.shuffle_rounded,
-                                  color: s.shuffle ? scheme.primary : null,
+                                  color: s.shuffle ? accent : null,
                                 ),
                                 onPressed: player.toggleShuffle,
                               ),
-                              IconButton(
+                              _PlayerButton(
                                 tooltip: 'Anterior',
-                                iconSize: 40,
+                                size: 56,
+                                iconSize: 36,
                                 icon: const Icon(Icons.skip_previous_rounded),
                                 onPressed: player.previous,
                               ),
                               _PlayButton(
-                                glass: glass,
+                                glow: accent,
                                 tooltip: s.isPlaying ? 'Pausar' : 'Reproducir',
                                 iconSize: 44,
                                 padding: const EdgeInsets.all(16),
@@ -984,7 +1000,7 @@ class FullPlayer extends ConsumerWidget {
                                           padding: const EdgeInsets.all(8),
                                           child: CircularProgressIndicator(
                                             strokeWidth: 3,
-                                            color: scheme.onPrimary,
+                                            color: scheme.onSurface,
                                           ),
                                         ),
                                       )
@@ -1003,13 +1019,16 @@ class FullPlayer extends ConsumerWidget {
                                       ),
                                 onPressed: player.togglePlay,
                               ),
-                              IconButton(
+                              _PlayerButton(
                                 tooltip: 'Siguiente',
-                                iconSize: 40,
+                                size: 56,
+                                iconSize: 36,
                                 icon: const Icon(Icons.skip_next_rounded),
                                 onPressed: player.next,
                               ),
-                              IconButton(
+                              _PlayerButton(
+                                size: 44,
+                                active: s.repeat != LoopMode.off,
                                 tooltip: switch (s.repeat) {
                                   LoopMode.off => 'Repetir',
                                   LoopMode.all => 'Repetir todo',
@@ -1021,7 +1040,7 @@ class FullPlayer extends ConsumerWidget {
                                       : Icons.repeat_rounded,
                                   color: s.repeat == LoopMode.off
                                       ? null
-                                      : scheme.primary,
+                                      : accent,
                                 ),
                                 onPressed: player.cycleRepeat,
                               ),
@@ -1064,9 +1083,7 @@ class FullPlayer extends ConsumerWidget {
                                       s.hasSleepTimer
                                           ? Icons.bedtime
                                           : Icons.bedtime_outlined,
-                                      color: s.hasSleepTimer
-                                          ? scheme.primary
-                                          : null,
+                                      color: s.hasSleepTimer ? accent : null,
                                     ),
                                     onPressed: () => showSleepTimer(context),
                                   ),
@@ -1182,16 +1199,18 @@ class BlurredArtBackground extends StatelessWidget {
 
 /// Botón grande de reproducir. En Cristal es un círculo de vidrio con un
 /// toque del color de la paleta.
+/// Botón de play/pausa: círculo de vidrio grande con un brillo suave del
+/// color de la portada.
 class _PlayButton extends StatelessWidget {
   const _PlayButton({
-    required this.glass,
+    required this.glow,
     required this.tooltip,
     required this.iconSize,
     required this.padding,
     required this.icon,
     required this.onPressed,
   });
-  final bool glass;
+  final Color glow;
   final String tooltip;
   final double iconSize;
   final EdgeInsets padding;
@@ -1200,16 +1219,6 @@ class _PlayButton extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    if (!glass) {
-      return IconButton.filled(
-        tooltip: tooltip,
-        iconSize: iconSize,
-        padding: padding,
-        icon: icon,
-        onPressed: onPressed,
-      );
-    }
-    final scheme = Theme.of(context).colorScheme;
     return Stack(
       alignment: Alignment.center,
       children: [
@@ -1219,22 +1228,155 @@ class _PlayButton extends StatelessWidget {
           decoration: BoxDecoration(
             shape: BoxShape.circle,
             boxShadow: [
-              BoxShadow(
-                color: scheme.primary.withValues(alpha: 0.45),
-                blurRadius: 24,
-              ),
+              BoxShadow(color: glow.withValues(alpha: 0.30), blurRadius: 26),
             ],
           ),
         ),
-        GlassIconButton(
+        _PlayerButton(
           tooltip: tooltip,
           size: 76,
           iconSize: iconSize,
-          color: scheme.onSurface,
+          strong: true,
           icon: icon,
           onPressed: onPressed,
         ),
       ],
+    );
+  }
+}
+
+/// Botón redondo del reproductor completo: vidrio claro y transparente
+/// (deja ver la portada difuminada), en Clásico y en Cristal.
+class _PlayerButton extends StatelessWidget {
+  const _PlayerButton({
+    required this.icon,
+    required this.onPressed,
+    this.tooltip,
+    this.size = 44,
+    this.iconSize = 24,
+    this.active = false,
+    this.strong = false,
+  });
+
+  final Widget icon;
+  final VoidCallback? onPressed;
+  final String? tooltip;
+  final double size;
+  final double iconSize;
+
+  /// Encendido (aleatorio, repetir): el vidrio se nota un poco más.
+  final bool active;
+
+  /// El de play: un poco más visible que los demás.
+  final bool strong;
+
+  @override
+  Widget build(BuildContext context) {
+    final scheme = Theme.of(context).colorScheme;
+    Widget button = PressScale(
+      child: SizedBox.square(
+        dimension: size,
+        child: GlassSurface(
+          circle: true,
+          shadow: false,
+          always: true,
+          neutral: true,
+          opacity: strong || active ? 0.22 : 0.12,
+          sigma: 12,
+          child: Material(
+            type: MaterialType.transparency,
+            child: InkWell(
+              customBorder: const CircleBorder(),
+              onTap: onPressed,
+              child: Center(
+                child: IconTheme.merge(
+                  data: IconThemeData(size: iconSize, color: scheme.onSurface),
+                  child: icon,
+                ),
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+    if (tooltip != null) button = Tooltip(message: tooltip, child: button);
+    return button;
+  }
+}
+
+/// Línea de tiempo pareja (sin bolita), como en Apple Music: se engrosa al
+/// tocarla y se puede arrastrar o tocar para saltar.
+class _ProgressBar extends StatefulWidget {
+  const _ProgressBar({
+    required this.value,
+    required this.max,
+    required this.onSeek,
+  });
+  final double value;
+  final double max;
+  final ValueChanged<double> onSeek;
+
+  @override
+  State<_ProgressBar> createState() => _ProgressBarState();
+}
+
+class _ProgressBarState extends State<_ProgressBar> {
+  /// Valor mientras se arrastra (null = sigue a la canción).
+  double? _drag;
+
+  double _valueAt(Offset local, double width) =>
+      (local.dx / width).clamp(0.0, 1.0) * widget.max;
+
+  @override
+  Widget build(BuildContext context) {
+    final color = Theme.of(context).colorScheme.onSurface;
+    final value = (_drag ?? widget.value).clamp(0.0, widget.max);
+    final fraction = widget.max <= 0 ? 0.0 : value / widget.max;
+    final active = _drag != null;
+    return LayoutBuilder(
+      builder: (context, box) {
+        final width = box.maxWidth;
+        return Semantics(
+          slider: true,
+          value: '${(fraction * 100).round()} %',
+          child: GestureDetector(
+            behavior: HitTestBehavior.opaque,
+            onHorizontalDragStart: (d) =>
+                setState(() => _drag = _valueAt(d.localPosition, width)),
+            onHorizontalDragUpdate: (d) =>
+                setState(() => _drag = _valueAt(d.localPosition, width)),
+            onHorizontalDragEnd: (_) {
+              final v = _drag;
+              setState(() => _drag = null);
+              if (v != null) widget.onSeek(v);
+            },
+            onHorizontalDragCancel: () => setState(() => _drag = null),
+            onTapUp: (d) => widget.onSeek(_valueAt(d.localPosition, width)),
+            child: SizedBox(
+              height: 28,
+              child: Center(
+                child: AnimatedContainer(
+                  duration: const Duration(milliseconds: 160),
+                  height: active ? 12 : 7,
+                  decoration: BoxDecoration(
+                    color: color.withValues(alpha: 0.22),
+                    borderRadius: BorderRadius.circular(8),
+                  ),
+                  clipBehavior: Clip.antiAlias,
+                  alignment: Alignment.centerLeft,
+                  child: FractionallySizedBox(
+                    widthFactor: fraction,
+                    heightFactor: 1,
+                    child: ColoredBox(
+                      color: color.withValues(alpha: active ? 0.95 : 0.8),
+                    ),
+                  ),
+                ),
+              ),
+            ),
+          ),
+        );
+      },
     );
   }
 }
