@@ -59,7 +59,7 @@ en la web: Data API v3 + `youtube_player_iframe`). UI y textos en español.
 ### Música: reproductor
 | Archivo | Contenido |
 |---|---|
-| `features/music/player/youtube_stream_source.dart` (110) | `YoutubeChunkedSource` (audio de googlevideo pedido por pedazos de 512 KB con `Range`, como las descargas: evita el "Source error" de YouTube), `youtubeRangeRequest` (enlaces de NewPipe: POST `x\0` + `rn` + cabeceras WEB, como el reproductor de NewPipe; `MediaLink.postRequests`), `youtubeAudioSource` |
+| `features/music/player/youtube_stream_source.dart` (110) | `YoutubeChunkedSource` (audio de googlevideo pedido por pedazos de 512 KB con `Range`, como las descargas: evita el "Source error" de YouTube), `youtubeRangeRequest` (enlaces de NewPipe: POST `x\0` + `rn` + cabeceras WEB, como el reproductor de NewPipe; `MediaLink.postRequests`), `youtubeAudioSource` (en iPhone: enlace directo, sin el servidor local de just_audio, que iOS mata al suspender la app) |
 | `features/music/player/playback_engine.dart` (58) | Contrato `PlaybackEngine` (`showsVideo`, `problem`, `close` = detener y quitar notificación), `EngineStatus`, `RemoteControls` (siguiente/anterior y corazón de la notificación) |
 | `features/music/player/audio_engine.dart` (380) | `BackgroundAudio` (audio_service: segundo plano y notificación: anterior · play · siguiente · corazón; vista pequeña con índices 0-2 por EMUI; `onTaskRemoved`: al cerrar la app desde recientes se detiene), `AudioEngine` (just_audio, solo audio; archivo local si está descargada) |
 | `features/music/player/youtube_engine.dart` (135) | `YoutubeEngine` (IFrame, web); `UnsupportedEngine` (Windows/Linux) |
