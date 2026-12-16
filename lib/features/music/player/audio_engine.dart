@@ -380,15 +380,16 @@ class AudioEngine implements PlaybackEngine, RemoteControls {
         ].join(', ');
         // Se prueba de las dos formas (GET y POST como NewPipe).
         final answers = <String>[];
-        for (final post in [false, true]) {
+        for (final post in [null, false, true]) {
           String answer;
           try {
             final req = youtubeRangeRequest(
               link.url,
               from: 0,
               to: 1023,
-              headers: link.headers,
-              post: post,
+              // null = GET sin cabeceras (como lo pide el iPhone).
+              headers: post == null ? null : link.headers,
+              post: post ?? false,
             );
             final res = await client
                 .send(req)
@@ -402,7 +403,13 @@ class AudioEngine implements PlaybackEngine, RemoteControls {
           } catch (e) {
             answer = _short(e);
           }
-          answers.add('${post ? 'POST' : 'GET'} $answer');
+          answers.add(
+            '${post == null
+                ? 'GET sin cabeceras'
+                : post
+                ? 'POST'
+                : 'GET'} $answer',
+          );
         }
         final answer = answers.join(' / ');
         lines.add('${link.label} ($info): $answer');

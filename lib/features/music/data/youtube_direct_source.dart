@@ -1,8 +1,10 @@
 import 'dart:convert';
+import 'dart:math';
 
 import 'package:http/http.dart' as http;
 import 'package:youtube_explode_dart/youtube_explode_dart.dart' as yt;
 
+import '../../../core/config.dart';
 import 'artwork.dart';
 import 'music_source.dart';
 import 'newpipe_streams.dart';
@@ -459,9 +461,13 @@ class YoutubeDirectSource implements MusicSource, ArtistCatalog, AlbumCatalog {
         errors?.add('NewPipe: ${'$e'.split('\n').first}');
       }
     }
-    // Cliente "iOS" de YouTube: sus enlaces no piden el código anti-bots que
-    // hace fallar a los demás (403), y trae HLS, que el iPhone reproduce
-    // de forma nativa. Es la vía principal en iPhone (sin NewPipe).
+    // Cliente "visionOS" (el que usa NewPipe): sus enlaces suenan completos
+    // sin el código anti-bots. Es la vía principal en iPhone (sin NewPipe).
+    for (final l in await _visionOsLinks(videoId, errors)) {
+      if (seen.add(l.url)) yield l;
+    }
+    // Cliente "iOS" de YouTube: de reserva (sin el código anti-bots YouTube
+    // corta su audio a los ~39 s).
     for (final l in await _iosClientLinks(videoId, errors)) {
       if (seen.add(l.url)) yield l;
     }
@@ -487,6 +493,127 @@ class YoutubeDirectSource implements MusicSource, ArtistCatalog, AlbumCatalog {
     }
     for (final l in muxed) {
       if (seen.add(l.url)) yield l;
+    }
+  }
+
+  // Cliente visionOS de YouTube, copiado de NewPipe Extractor v0.27.1
+  // (ClientsConstants e InnertubeClientRequestInfo.ofVisionOsClient).
+  // Si deja de funcionar, revisar esos archivos en una versión nueva.
+  static const _visionOsVersion = '1.04';
+  static const _visionOsModel = 'RealityDevice17,1';
+  static const _visionOsOs = '26.6.0.23O770';
+  static const _visionOsAgent =
+      'com.google.visionos.youtube/$_visionOsVersion($_visionOsModel; U; '
+      'CPU visionOS 26_6_0 like Mac OS X; US)';
+  String? _visionOsVisitor;
+
+  Map<String, dynamic> _visionOsContext() => {
+    'context': {
+      'client': {
+        'clientName': 'VISIONOS',
+        'clientVersion': _visionOsVersion,
+        'clientScreen': 'WATCH',
+        'platform': 'MOBILE',
+        if (_visionOsVisitor != null) 'visitorData': _visionOsVisitor,
+        'deviceMake': 'Apple',
+        'deviceModel': _visionOsModel,
+        'osName': 'visionOS',
+        'osVersion': _visionOsOs,
+        'hl': 'es',
+        'gl': AppConfig.defaultRegion,
+        'utcOffsetMinutes': 0,
+      },
+    },
+  };
+
+  static String _randomId(int length) {
+    const abc =
+        'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-_';
+    final r = Random();
+    return List.generate(length, (_) => abc[r.nextInt(abc.length)]).join();
+  }
+
+  /// Audio AAC (m4a) del cliente visionOS, pedido igual que NewPipe
+  /// (POST por pedazos). Sirve en iPhone y de reserva en Android.
+  Future<List<MediaLink>> _visionOsLinks(
+    String videoId,
+    List<String>? errors,
+  ) async {
+    const headers = {
+      'User-Agent': _visionOsAgent,
+      'X-Goog-Api-Format-Version': '2',
+      'Content-Type': 'application/json',
+    };
+    try {
+      if (_visionOsVisitor == null) {
+        try {
+          final res = await _http
+              .post(
+                Uri.parse(
+                  'https://youtubei.googleapis.com/youtubei/v1/visitor_id'
+                  '?prettyPrint=false',
+                ),
+                headers: headers,
+                body: jsonEncode(_visionOsContext()),
+              )
+              .timeout(const Duration(seconds: 10));
+          final json = jsonDecode(res.body) as Map<String, dynamic>;
+          _visionOsVisitor =
+              (json['responseContext'] as Map?)?['visitorData'] as String?;
+        } catch (_) {
+          // Sin visitorData también suele responder.
+        }
+      }
+      final res = await _http
+          .post(
+            Uri.parse(
+              'https://youtubei.googleapis.com/youtubei/v1/player'
+              '?prettyPrint=false&t=${_randomId(12)}&id=$videoId',
+            ),
+            headers: headers,
+            body: jsonEncode({
+              ..._visionOsContext(),
+              'videoId': videoId,
+              'cpn': _randomId(16),
+              'contentCheckOk': true,
+              'racyCheckOk': true,
+            }),
+          )
+          .timeout(const Duration(seconds: 15));
+      final json = jsonDecode(res.body) as Map<String, dynamic>;
+      final status = json['playabilityStatus'] as Map<String, dynamic>?;
+      final data = json['streamingData'] as Map<String, dynamic>?;
+      if (data == null) {
+        throw Exception(
+          status?['reason'] ?? status?['status'] ?? res.statusCode,
+        );
+      }
+      final formats =
+          (data['adaptiveFormats'] as List? ?? const [])
+              .whereType<Map<String, dynamic>>()
+              .where(
+                (f) =>
+                    f['url'] is String &&
+                    '${f['mimeType']}'.startsWith('audio/mp4'),
+              )
+              .toList()
+            ..sort(
+              (a, b) => ((b['bitrate'] as num?) ?? 0).compareTo(
+                (a['bitrate'] as num?) ?? 0,
+              ),
+            );
+      return [
+        for (final f in formats.take(1))
+          MediaLink(
+            Uri.parse(f['url'] as String),
+            headers: const {'User-Agent': _visionOsAgent},
+            label: 'visionOS',
+            postRequests: true,
+          ),
+      ];
+    } catch (e) {
+      errors?.add('visionOS: ${'$e'.split('\n').first}');
+      return const [];
     }
   }
 

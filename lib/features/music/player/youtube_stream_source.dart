@@ -2,6 +2,7 @@
 
 import 'dart:async';
 
+import 'package:flutter/foundation.dart';
 import 'package:http/http.dart' as http;
 import 'package:just_audio/just_audio.dart';
 
@@ -140,6 +141,13 @@ AudioSource youtubeAudioSource(
   Map<String, String>? headers,
   bool postRequests = false,
 }) {
+  // En iPhone/iPad el reproductor (AVPlayer) pide el audio por partes él
+  // solo. El mini servidor local de just_audio (necesario para cabeceras y
+  // pedazos) muere cuando iOS suspende la app en pausa, y luego nada suena
+  // ("(-1004) Could not connect to the server"): ahí se usa el enlace directo.
+  if (!kIsWeb && defaultTargetPlatform == TargetPlatform.iOS) {
+    return AudioSource.uri(url);
+  }
   final length = int.tryParse(url.queryParameters['clen'] ?? '');
   if (length == null || length <= 0 || !url.host.endsWith('googlevideo.com')) {
     return AudioSource.uri(url, headers: headers);
