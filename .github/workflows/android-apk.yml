@@ -1,4 +1,4 @@
-name: APK de Android
+name: APK de Android e IPA de iPhone
 
 on:
   push:
@@ -98,3 +98,48 @@ jobs:
           body_path: notas.md
           prerelease: true
           files: music-app.apk
+
+  # IPA sin firmar para iPhone: se instala con Sideloadly (que lo firma con
+  # tu Apple ID). Usa el mismo número de versión que el APK y se sube a la
+  # misma versión "build-N" de Releases, así "Buscar actualizaciones" lo ve.
+  ios:
+    needs: build
+    runs-on: macos-latest
+    steps:
+      - uses: actions/checkout@v6
+
+      - uses: subosito/flutter-action@v2
+        with:
+          channel: stable
+          cache: true
+
+      - run: flutter pub get
+
+      - name: Compilar para iPhone (sin firmar)
+        run: >
+          flutter build ios --release --no-codesign
+          --build-number=${{ github.run_number }}
+          --build-name=1.0.${{ github.run_number }}
+          --dart-define=SUPABASE_URL=${{ secrets.SUPABASE_URL }}
+          --dart-define=SUPABASE_PUBLISHABLE_KEY=${{ secrets.SUPABASE_PUBLISHABLE_KEY }}
+          --dart-define=YOUTUBE_API_KEY=${{ secrets.YOUTUBE_API_KEY }}
+
+      # Un .ipa es un zip con la app dentro de una carpeta "Payload".
+      - name: Empaquetar IPA
+        run: |
+          mkdir Payload
+          cp -R build/ios/iphoneos/Runner.app Payload/
+          zip -qry music-app.ipa Payload
+
+      - uses: actions/upload-artifact@v6
+        with:
+          name: music-app-ipa
+          path: music-app.ipa
+
+      # Se agrega a la versión que ya publicó el trabajo de Android.
+      - name: Publicar en Releases
+        if: github.ref == 'refs/heads/main'
+        uses: softprops/action-gh-release@v3
+        with:
+          tag_name: build-${{ github.run_number }}
+          files: music-app.ipa

@@ -1,8 +1,9 @@
 # MusicApp: guía para Claude
 
-App de música + red social estilo Instagram. **Flutter** (web, Android, escritorio),
+App de música + red social estilo Instagram. **Flutter** (web, Android, iPhone, escritorio),
 estado con **Riverpod**, rutas con **go_router**, backend **Supabase**, música desde
 **YouTube** (en Android: YouTube Music vía NewPipe, solo audio con portada del álbum;
+en iPhone: `youtube_explode_dart` + just_audio, solo audio, sin NewPipe ni karaoke;
 en la web: Data API v3 + `youtube_player_iframe`). UI y textos en español.
 
 ## Cómo trabajar en este repo (ahorro de tokens)
@@ -26,7 +27,7 @@ en la web: Data API v3 + `youtube_player_iframe`). UI y textos en español.
 | `core/crash_report.dart` (60) | `showLastCrash()`: si la app se cerró de golpe (Android), muestra el error guardado con botón Copiar |
 | `core/messenger.dart` (25) | `appMessenger`, `showAppMessage()`: avisos (SnackBar, con acción opcional p. ej. Deshacer) desde cualquier parte |
 | `core/account_sync.dart` (90) | `accountSyncProvider`: al iniciar sesión crea el perfil si falta, trae/guarda tema y apariencia en la cuenta y borra archivos vencidos |
-| `core/updater.dart` (150) | `Updater` / `updaterProvider`: revisa GitHub Releases (`build-N`), `newestRelease`, `newerReleases` (todas las que faltan), `releaseNotes`, `ReleaseNote`/`NoteKind` (Nuevo/Mejora/Corrección), `checkOnStart` (ventana la 1.ª vez, luego aviso diario), `install` (ota_update abre el instalador); `installedVersionProvider` |
+| `core/updater.dart` (150) | `Updater` / `updaterProvider`: revisa GitHub Releases (`build-N`), `newestRelease`, `newerReleases` (todas las que faltan), `releaseNotes`, `ReleaseNote`/`NoteKind` (Nuevo/Mejora/Corrección), `checkOnStart` (ventana la 1.ª vez, luego aviso diario), `install` (ota_update abre el instalador); en iPhone busca el `.ipa` (`updateFileSuffix`) y solo abre la descarga para Sideloadly (`selfInstallSupported` = solo Android); `installedVersionProvider` |
 | `core/push.dart` (110) | `pushSyncProvider`: avisos push con Firebase (solo Android; sin `google-services.json` no hace nada): guarda el código del celular en `push_tokens`, abre la ruta del aviso al tocarlo, aviso abajo con la app abierta; `forgetPushToken` (al cerrar sesión) |
 | `core/router.dart` (180) | `routerProvider` (GoRouter): todas las rutas, redirección a login, barra inferior; `hidesMiniPlayer` (dentro de un chat no se ve el mini reproductor) |
 | `core/theme/app_themes.dart` (230) | `AppPalette` (`toTheme` con `glass`: pantallas transparentes, tarjetas translúcidas, flecha de volver en círculo de vidrio), lista de paletas de color, `paletteById()` |
@@ -122,7 +123,7 @@ Pantallas sueltas: `/login`, `/social/actividad`, `/crear` (editor a pantalla co
 - `supabase/functions/send-push/index.ts`: Edge Function (Deno) que manda el aviso por FCM HTTP v1; la llama un Database Webhook al insertar en `notifications`. Pasos en el README.
 - `android/app/google-services.json`: config de Firebase (el plugin de Gradle solo se aplica si existe). Canales de aviso `mensajes` y `actividad` en `MainActivity.kt`.
 - `test/`: pruebas; `fakes.dart` y `fake_social.dart` son dobles de prueba.
-- `.github/workflows/android-apk.yml`: compila el APK en GitHub Actions. Firma fija con los secretos `ANDROID_KEYSTORE_BASE64` y `ANDROID_KEYSTORE_PASSWORD` (alias `musicapp`, crea `android/key.properties`); número de versión = `github.run_number` (el mismo de `build-N`, lo usa "Buscar actualizaciones"). Notas de la versión = sección `## Novedades` del PR fusionado (líneas `Nuevo:`, `Mejora:`, `Corrección:`); si no hay, el mensaje del commit.
+- `.github/workflows/android-apk.yml`: compila el APK en GitHub Actions y luego (trabajo `ios`, en macOS) el IPA sin firmar para instalar con Sideloadly; en `main` el IPA se agrega a la misma versión `build-N`. Firma fija con los secretos `ANDROID_KEYSTORE_BASE64` y `ANDROID_KEYSTORE_PASSWORD` (alias `musicapp`, crea `android/key.properties`); número de versión = `github.run_number` (el mismo de `build-N`, lo usa "Buscar actualizaciones"). Notas de la versión = sección `## Novedades` del PR fusionado (líneas `Nuevo:`, `Mejora:`, `Corrección:`); si no hay, el mensaje del commit.
 - `.github/dependabot.yml`: PR diario si hay versión nueva de `youtube_explode_dart` o de NewPipe Extractor.
 - `android/app/src/main/kotlin/.../NewPipeBridge.kt` + `SimpleDownloader.kt`: NewPipe Extractor (versión en `android/app/build.gradle.kts`): `streams`, `musicSearch` (canciones, artistas, álbumes), `suggestions`, `radio`, `albumTracks`, `artistAlbums` (pestaña Lanzamientos del canal).
 - `android/app/src/main/kotlin/.../MainActivity.kt`: Atrás en la pantalla principal manda la app a segundo plano (`popSystemNavigator`); al destruirse la pantalla (cerrar desde recientes) avisa por el canal `musicapp/app` (`closed`) para detener la música (EMUI no llama a `onTaskRemoved`).
@@ -130,6 +131,7 @@ Pantallas sueltas: `/login`, `/social/actividad`, `/crear` (editor a pantalla co
 - `tool/karaoke_check.dart`: prueba manual de la separación en escritorio con la librería de sherpa-onnx para Linux.
 - `android/app/src/main/kotlin/.../CrashLog.kt`: guarda el error de un cierre inesperado (canal `musicapp/crash`).
 - `android/app/src/main/res/raw/keep.xml`: evita que al compilar se borren los íconos de la notificación (sin él, en Android 9 los botones no se ven). Íconos en PNG en `res/drawable-*dpi/ic_stat_music.png` e `ic_notif_favorite*.png` (no usar vectores: en EMUI de Huawei los íconos vectoriales en la notificación pueden cerrar la app).
+- `ios/`: proyecto de iPhone (`Info.plist`: audio en segundo plano, permisos de micrófono/fotos/cámara, `NSAllowsArbitraryLoads` para el proxy de just_audio; `Podfile` con iOS 15).
 - `env.json` (no se sube): claves; ver README.
 
 ## Convenciones
