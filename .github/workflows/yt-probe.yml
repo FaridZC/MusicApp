@@ -1,0 +1,19 @@
+name: Prueba de YouTube (temporal)
+on:
+  push:
+    branches: ["claude/project-thread-883che"]
+    paths: ["tool/yt_probe.dart", ".github/workflows/yt-probe.yml"]
+jobs:
+  probe:
+    strategy:
+      matrix:
+        os: [ubuntu-latest, macos-latest]
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v6
+      - uses: subosito/flutter-action@v2
+        with:
+          channel: stable
+          cache: true
+      - run: flutter pub get
+      - run: dart run tool/yt_probe.dart
