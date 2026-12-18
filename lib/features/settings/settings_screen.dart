@@ -1,115 +1,823 @@
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:go_router/go_router.dart';
 import 'package:material_ui/material_ui.dart';
 
-import 'package:go_router/go_router.dart';
-
-import '../music/karaoke/karaoke_controller.dart';
-
+import '../../core/app_icon.dart';
 import '../../core/config.dart';
-import '../music/data/download_repository.dart';
-import '../../core/updater.dart';
-import '../../shared/app_sheet.dart';
-import 'update_sheet.dart';
+import '../../core/messenger.dart';
+import '../../core/push.dart';
 import '../../core/theme/app_themes.dart';
 import '../../core/theme/appearance_controller.dart';
 import '../../core/theme/theme_controller.dart';
+import '../../core/updater.dart';
+import '../../shared/app_sheet.dart';
+import '../../shared/glass.dart';
+import '../../shared/layout.dart';
 import '../auth/auth_providers.dart';
-import '../../core/push.dart';
+import '../music/data/download_repository.dart';
+import '../music/karaoke/karaoke_controller.dart';
 import '../social/data/notifications.dart';
 import '../social/data/now_playing.dart';
 import '../social/data/social_models.dart';
 import '../social/data/social_providers.dart';
+import '../social/presentation/social_widgets.dart' show UserAvatar;
+import 'storage_screen.dart';
+import 'update_sheet.dart';
 
-class SettingsScreen extends ConsumerWidget {
+/// Opciones de Ajustes que se abren en un panel (ventana en el celular,
+/// panel derecho en la tablet).
+enum _Panel {
+  tema('Tema', Icons.auto_awesome_rounded),
+  apariencia('Apariencia', Icons.contrast_rounded),
+  color('Color', Icons.palette_rounded),
+  icono('Ícono de la app', Icons.apps_rounded),
+  notificaciones('Notificaciones', Icons.notifications_rounded);
+
+  const _Panel(this.title, this.icon);
+  final String title;
+  final IconData icon;
+}
+
+/// Ajustes: tu perfil arriba y luego Personaliza, Tu cuenta y En este
+/// celular, con íconos de color. En pantallas anchas, lista a la izquierda
+/// y la opción elegida a la derecha.
+class SettingsScreen extends ConsumerStatefulWidget {
   const SettingsScreen({super.key});
+
+  @override
+  ConsumerState<SettingsScreen> createState() => _SettingsScreenState();
+}
+
+class _SettingsScreenState extends ConsumerState<SettingsScreen> {
+  /// Opción abierta en el panel derecho (solo tablet).
+  _Panel _selected = _Panel.tema;
+
+  @override
+  Widget build(BuildContext context) {
+    return LayoutBuilder(
+      builder: (context, box) {
+        final wide = isTablet(context);
+        void open(_Panel panel) => wide
+            ? setState(() => _selected = panel)
+            : _showPanel(context, panel);
+        final list = _SettingsList(
+          onOpen: open,
+          selected: wide ? _selected : null,
+        );
+        if (!wide) {
+          return Scaffold(
+            appBar: AppBar(title: const Text('Ajustes')),
+            body: list,
+          );
+        }
+        return Scaffold(
+          appBar: AppBar(title: const Text('Ajustes')),
+          body: SafeArea(
+            top: false,
+            child: Row(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                SizedBox(width: box.maxWidth < 1000 ? 320 : 380, child: list),
+                Expanded(
+                  child: Padding(
+                    padding: const EdgeInsets.fromLTRB(4, 8, 20, 20),
+                    child: AppCard(
+                      radius: 28,
+                      child: SizedBox.expand(
+                        child: SingleChildScrollView(
+                          padding: const EdgeInsets.fromLTRB(12, 24, 12, 24),
+                          child: AnimatedSwitcher(
+                            duration: const Duration(milliseconds: 220),
+                            child: KeyedSubtree(
+                              key: ValueKey(_selected),
+                              child: Column(
+                                crossAxisAlignment: CrossAxisAlignment.start,
+                                children: [
+                                  Padding(
+                                    padding: const EdgeInsets.fromLTRB(
+                                      12,
+                                      0,
+                                      12,
+                                      16,
+                                    ),
+                                    child: Text(
+                                      _selected.title,
+                                      style: Theme.of(context)
+                                          .textTheme
+                                          .headlineMedium
+                                          ?.copyWith(
+                                            fontWeight: FontWeight.w800,
+                                          ),
+                                    ),
+                                  ),
+                                  _panelBody(_selected, wide: true),
+                                ],
+                              ),
+                            ),
+                          ),
+                        ),
+                      ),
+                    ),
+                  ),
+                ),
+              ],
+            ),
+          ),
+        );
+      },
+    );
+  }
+}
+
+/// La lista de Ajustes (todo el celular, o el panel izquierdo).
+class _SettingsList extends ConsumerWidget {
+  const _SettingsList({required this.onOpen, this.selected});
+  final void Function(_Panel) onOpen;
+
+  /// Opción abierta a la derecha (tablet); null en el celular.
+  final _Panel? selected;
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final palette = ref.watch(themeControllerProvider);
     final look = ref.watch(appearanceProvider);
     final user = AppConfig.hasSupabase ? ref.watch(currentUserProvider) : null;
+    final social = ref.watch(socialRepositoryProvider) != null;
     final version = ref.watch(installedVersionProvider).value;
+    final icon = appIconById(ref.watch(appIconProvider));
+    final wide = selected != null;
 
     final modeName = switch (look.mode) {
       ThemeMode.system => 'Sistema',
       ThemeMode.light => 'Claro',
       ThemeMode.dark => 'Oscuro',
     };
-    var i = 0;
-    return Scaffold(
-      appBar: AppBar(title: const Text('Ajustes')),
-      body: ListView(
-        padding: const EdgeInsets.symmetric(vertical: 8),
+    final themeName = !look.glass
+        ? 'Clásico'
+        : look.reduceTransparency
+        ? 'Cristal · Sin transparencia'
+        : 'Cristal';
+    final appearanceName = look.pureBlack ? '$modeName · Negro puro' : modeName;
+
+    _SettingsRow row(
+      _Panel panel,
+      Color color,
+      String subtitle, {
+      Widget? trailing,
+    }) => _SettingsRow(
+      key: ValueKey('ajustes-${panel.name}'),
+      icon: panel.icon,
+      color: color,
+      title: panel.title,
+      subtitle: subtitle,
+      selected: selected == panel,
+      trailing: trailing,
+      onTap: () => onOpen(panel),
+    );
+
+    final personalize = wide
+        ? _Group(
+            children: [
+              row(_Panel.tema, const Color(0xFF8B5CF6), themeName),
+              row(_Panel.apariencia, const Color(0xFF475569), appearanceName),
+              row(_Panel.color, palette.accent, palette.name),
+              if (AppIconController.supported)
+                row(_Panel.icono, const Color(0xFF0EA5E9), icon.name),
+            ],
+          )
+        : Column(
+            children: [
+              Row(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Expanded(
+                    child: _PreviewTile(
+                      key: const ValueKey('ajustes-tema'),
+                      title: 'Tema',
+                      subtitle: themeName,
+                      preview: _ThemePreview(glass: look.glass),
+                      onTap: () => onOpen(_Panel.tema),
+                    ),
+                  ),
+                  const SizedBox(width: 10),
+                  Expanded(
+                    child: _PreviewTile(
+                      key: const ValueKey('ajustes-apariencia'),
+                      title: 'Apariencia',
+                      subtitle: modeName,
+                      preview: _AppearancePreview(mode: look.mode),
+                      onTap: () => onOpen(_Panel.apariencia),
+                    ),
+                  ),
+                  const SizedBox(width: 10),
+                  Expanded(
+                    child: _PreviewTile(
+                      key: const ValueKey('ajustes-color'),
+                      title: 'Color',
+                      subtitle: palette.name,
+                      preview: _ColorPreview(current: palette),
+                      onTap: () => onOpen(_Panel.color),
+                    ),
+                  ),
+                ],
+              ),
+              if (AppIconController.supported) ...[
+                const SizedBox(height: 10),
+                _Group(
+                  children: [
+                    _SettingsRow(
+                      key: const ValueKey('ajustes-icono'),
+                      leading: ClipRRect(
+                        borderRadius: BorderRadius.circular(9),
+                        child: Image.asset(icon.asset, width: 36, height: 36),
+                      ),
+                      title: 'Ícono de la app',
+                      subtitle: icon.name,
+                      onTap: () => onOpen(_Panel.icono),
+                    ),
+                  ],
+                ),
+              ],
+            ],
+          );
+
+    return ListView(
+      padding: const EdgeInsets.fromLTRB(16, 4, 16, 32),
+      children: [
+        if (social) ...[const _ProfileCard(), const SizedBox(height: 4)],
+        const _Label('Personaliza'),
+        personalize,
+        if (social) ...[
+          const _Label('Tu cuenta'),
+          _Group(
+            children: [
+              row(
+                _Panel.notificaciones,
+                const Color(0xFFF43F5E),
+                'Mensajes y actividad',
+              ),
+              _SettingsRow(
+                icon: Icons.graphic_eq_rounded,
+                color: const Color(0xFF8B5CF6),
+                title: 'Escuchando ahora',
+                subtitle: 'Tus seguidores ven qué suena',
+                trailing: Switch(
+                  value: ref.watch(shareNowPlayingProvider),
+                  onChanged: ref.read(shareNowPlayingProvider.notifier).set,
+                ),
+                onTap: () => ref
+                    .read(shareNowPlayingProvider.notifier)
+                    .set(!ref.read(shareNowPlayingProvider)),
+              ),
+            ],
+          ),
+        ],
+        if (ref.watch(downloadsSupportedProvider) || updatesSupported) ...[
+          _Label(wide ? 'En este dispositivo' : 'En este celular'),
+          _Group(
+            children: [
+              if (ref.watch(downloadsSupportedProvider)) const _StorageRow(),
+              if (updatesSupported)
+                _SettingsRow(
+                  key: const ValueKey('ajustes-actualizaciones'),
+                  icon: Icons.system_update_rounded,
+                  color: const Color(0xFF22C55E),
+                  title: 'Actualizaciones',
+                  subtitle: version ?? 'Buscar una versión nueva',
+                  trailing: const _Pill('Buscar'),
+                  onTap: () => checkForUpdates(context),
+                ),
+            ],
+          ),
+        ],
+        const SizedBox(height: 20),
+        Center(
+          child: Text(
+            ['Veyra', ?version].join(' · '),
+            style: Theme.of(context).textTheme.bodySmall?.copyWith(
+              color: Theme.of(context).colorScheme.onSurfaceVariant,
+            ),
+          ),
+        ),
+        if (user != null)
+          Center(
+            child: TextButton(
+              onPressed: () async {
+                // Este celular deja de recibir avisos de esta cuenta.
+                await forgetPushToken(ref.read(socialRepositoryProvider));
+                await ref.read(supabaseProvider).auth.signOut();
+              },
+              child: const Text('Cerrar sesión'),
+            ),
+          ),
+      ],
+    );
+  }
+}
+
+/// Tu perfil arriba de Ajustes: foto, nombre y @usuario; abre tu perfil.
+class _ProfileCard extends ConsumerWidget {
+  const _ProfileCard();
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final profile = ref.watch(myProfileProvider).value;
+    final sharing = ref.watch(shareNowPlayingProvider);
+    final scheme = Theme.of(context).colorScheme;
+    final text = Theme.of(context).textTheme;
+    return AppCard(
+      key: const ValueKey('ajustes-perfil'),
+      padding: const EdgeInsets.all(14),
+      onTap: () => context.go('/social/perfil'),
+      child: Row(
         children: [
-          SheetAction(
-            index: i++,
-            icon: Icons.auto_awesome_outlined,
-            label: 'Estilo',
-            subtitle: !look.glass
-                ? 'Clásico'
-                : look.reduceTransparency
-                ? 'Cristal · Sin transparencia'
-                : 'Cristal',
-            onTap: () => _showStyle(context),
-          ),
-          SheetAction(
-            index: i++,
-            icon: Icons.brightness_6_outlined,
-            label: 'Apariencia',
-            subtitle: look.pureBlack ? '$modeName · Negro puro' : modeName,
-            onTap: () => _showAppearance(context),
-          ),
-          SheetAction(
-            index: i++,
-            icon: Icons.palette_outlined,
-            label: 'Color',
-            subtitle: palette.name,
-            onTap: () => _showColors(context),
-          ),
-          if (user != null || ref.watch(socialRepositoryProvider) != null)
-            SheetAction(
-              index: i++,
-              icon: Icons.person_outline,
-              label: 'Cuenta',
-              subtitle: user?.email,
-              onTap: () => _showAccount(context),
+          Container(
+            padding: const EdgeInsets.all(2),
+            decoration: BoxDecoration(
+              shape: BoxShape.circle,
+              border: Border.all(color: scheme.primary, width: 2),
             ),
-          if (ref.watch(downloadsSupportedProvider))
-            SheetAction(
-              index: i++,
-              icon: Icons.storage_rounded,
-              label: 'Almacenamiento',
-              subtitle: KaraokeController.supported
-                  ? 'Descargas, karaoke y caché'
-                  : 'Descargas y caché',
-              onTap: () => context.push('/ajustes/almacenamiento'),
+            child: profile == null
+                ? CircleAvatar(
+                    radius: 26,
+                    backgroundColor: scheme.primaryContainer,
+                    child: const Icon(Icons.person_rounded),
+                  )
+                : UserAvatar(profile, radius: 26),
+          ),
+          const SizedBox(width: 14),
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(
+                  profile?.displayName ?? profile?.username ?? 'Tu perfil',
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: text.titleMedium?.copyWith(
+                    fontWeight: FontWeight.w700,
+                  ),
+                ),
+                Text(
+                  profile == null
+                      ? 'Ver mi perfil'
+                      : '@${profile.username} · Ver mi perfil',
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: text.bodySmall?.copyWith(
+                    color: scheme.onSurfaceVariant,
+                  ),
+                ),
+                if (sharing)
+                  Padding(
+                    padding: const EdgeInsets.only(top: 3),
+                    child: Row(
+                      children: [
+                        Icon(
+                          Icons.graphic_eq_rounded,
+                          size: 14,
+                          color: scheme.primary,
+                        ),
+                        const SizedBox(width: 4),
+                        Flexible(
+                          child: Text(
+                            'Compartiendo lo que escuchas',
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: text.labelSmall?.copyWith(
+                              color: scheme.primary,
+                            ),
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+              ],
             ),
-          if (updatesSupported)
-            SheetAction(
-              index: i++,
-              icon: Icons.system_update_outlined,
-              label: 'Buscar actualizaciones',
-              subtitle: version,
-              onTap: () => checkForUpdates(context),
-            ),
+          ),
+          Icon(Icons.chevron_right_rounded, color: scheme.onSurfaceVariant),
         ],
       ),
     );
   }
 }
 
-void _showStyle(BuildContext context) => showAppSheet<void>(
-  context: context,
-  builder: (sheet) => Consumer(
-    builder: (context, ref, _) {
-      final look = ref.watch(appearanceProvider);
-      final appearance = ref.read(appearanceProvider.notifier);
-      return Column(
-        mainAxisSize: MainAxisSize.min,
+/// Título de un bloque ("PERSONALIZA").
+class _Label extends StatelessWidget {
+  const _Label(this.text);
+  final String text;
+
+  @override
+  Widget build(BuildContext context) {
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(6, 20, 6, 8),
+      child: Text(
+        text.toUpperCase(),
+        style: TextStyle(
+          fontSize: 12,
+          letterSpacing: 1,
+          fontWeight: FontWeight.w700,
+          color: Theme.of(context).colorScheme.onSurfaceVariant,
+        ),
+      ),
+    );
+  }
+}
+
+/// Bloque de filas en una tarjeta, con líneas finas entre ellas.
+class _Group extends StatelessWidget {
+  const _Group({required this.children});
+  final List<Widget> children;
+
+  @override
+  Widget build(BuildContext context) {
+    final line = Theme.of(context).colorScheme.outlineVariant
+        .withValues(alpha: 0.4);
+    return AppCard(
+      child: Column(
         children: [
-          const SheetHeader(title: 'Estilo', icon: Icons.auto_awesome_outlined),
-          Padding(
-            padding: const EdgeInsets.fromLTRB(16, 0, 16, 8),
+          for (var i = 0; i < children.length; i++) ...[
+            if (i > 0) Divider(height: 1, thickness: 1, color: line),
+            children[i],
+          ],
+        ],
+      ),
+    );
+  }
+}
+
+/// Fila de Ajustes: ícono en un cuadrado de color, título y detalle.
+class _SettingsRow extends StatelessWidget {
+  const _SettingsRow({
+    super.key,
+    required this.title,
+    this.icon,
+    this.color,
+    this.leading,
+    this.subtitle,
+    this.trailing,
+    this.selected = false,
+    this.onTap,
+    this.below,
+  });
+
+  final String title;
+  final IconData? icon;
+  final Color? color;
+  final Widget? leading;
+  final String? subtitle;
+  final Widget? trailing;
+  final bool selected;
+  final VoidCallback? onTap;
+
+  /// Algo debajo del detalle (la barra de Almacenamiento).
+  final Widget? below;
+
+  @override
+  Widget build(BuildContext context) {
+    final scheme = Theme.of(context).colorScheme;
+    final text = Theme.of(context).textTheme;
+    final c = color ?? scheme.primary;
+    return Material(
+      color: selected
+          ? scheme.primary.withValues(alpha: 0.14)
+          : Colors.transparent,
+      child: InkWell(
+        onTap: onTap,
+        child: Padding(
+          padding: const EdgeInsets.fromLTRB(14, 12, 12, 12),
+          child: Row(
+            children: [
+              leading ??
+                  Container(
+                    width: 36,
+                    height: 36,
+                    decoration: BoxDecoration(
+                      borderRadius: BorderRadius.circular(10),
+                      gradient: LinearGradient(
+                        begin: Alignment.topLeft,
+                        end: Alignment.bottomRight,
+                        colors: [Color.lerp(c, Colors.white, 0.2)!, c],
+                      ),
+                    ),
+                    child: Icon(icon, color: Colors.white, size: 20),
+                  ),
+              const SizedBox(width: 14),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      title,
+                      style: text.bodyLarge?.copyWith(
+                        fontWeight: FontWeight.w600,
+                        color: selected ? scheme.primary : null,
+                      ),
+                    ),
+                    if (subtitle != null)
+                      Text(
+                        subtitle!,
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: text.bodySmall?.copyWith(
+                          color: scheme.onSurfaceVariant,
+                        ),
+                      ),
+                    ?below,
+                  ],
+                ),
+              ),
+              trailing ??
+                  Icon(
+                    Icons.chevron_right_rounded,
+                    color: scheme.onSurfaceVariant,
+                  ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+/// Etiqueta pequeña a la derecha de una fila ("Buscar").
+class _Pill extends StatelessWidget {
+  const _Pill(this.text);
+  final String text;
+
+  @override
+  Widget build(BuildContext context) {
+    final scheme = Theme.of(context).colorScheme;
+    return Container(
+      padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
+      decoration: BoxDecoration(
+        color: scheme.primary.withValues(alpha: 0.16),
+        borderRadius: BorderRadius.circular(12),
+      ),
+      child: Text(
+        text,
+        style: TextStyle(
+          fontSize: 12,
+          fontWeight: FontWeight.w700,
+          color: scheme.primary,
+        ),
+      ),
+    );
+  }
+}
+
+/// Almacenamiento con lo que ocupa y una barrita por partes.
+class _StorageRow extends ConsumerWidget {
+  const _StorageRow();
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final usage = ref.watch(storageUsageProvider).value;
+    final scheme = Theme.of(context).colorScheme;
+    Widget? bar;
+    if (usage != null && usage.total > 0) {
+      final parts = [
+        (usage.downloads, const Color(0xFF38BDF8)),
+        (usage.karaoke, const Color(0xFFA78BFA)),
+        (usage.cache, const Color(0xFFF59E0B)),
+        (usage.other, scheme.outline),
+      ];
+      bar = Padding(
+        padding: const EdgeInsets.only(top: 8, right: 24),
+        child: ClipRRect(
+          borderRadius: BorderRadius.circular(3),
+          child: SizedBox(
+            height: 6,
+            child: Row(
+              children: [
+                for (final (bytes, color) in parts)
+                  if (bytes > 0)
+                    Expanded(
+                      flex: (bytes * 1000 ~/ usage.total).clamp(1, 1000),
+                      child: ColoredBox(color: color),
+                    ),
+              ],
+            ),
+          ),
+        ),
+      );
+    }
+    return _SettingsRow(
+      key: const ValueKey('ajustes-almacenamiento'),
+      icon: Icons.storage_rounded,
+      color: const Color(0xFF0EA5E9),
+      title: 'Almacenamiento',
+      subtitle: usage != null
+          ? '${formatBytes(usage.total)} en uso'
+          : KaraokeController.supported
+          ? 'Descargas, karaoke y caché'
+          : 'Descargas y caché',
+      below: bar,
+      onTap: () => context.push('/ajustes/almacenamiento'),
+    );
+  }
+}
+
+/// Tarjeta de Personaliza (celular): vista previa, título y lo elegido.
+class _PreviewTile extends StatelessWidget {
+  const _PreviewTile({
+    super.key,
+    required this.title,
+    required this.subtitle,
+    required this.preview,
+    required this.onTap,
+  });
+  final String title;
+  final String subtitle;
+  final Widget preview;
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    final text = Theme.of(context).textTheme;
+    return AppCard(
+      onTap: onTap,
+      radius: 20,
+      padding: const EdgeInsets.all(10),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          AspectRatio(
+            aspectRatio: 1.45,
+            child: ClipRRect(
+              borderRadius: BorderRadius.circular(12),
+              child: preview,
+            ),
+          ),
+          const SizedBox(height: 8),
+          Text(
+            title,
+            maxLines: 1,
+            overflow: TextOverflow.ellipsis,
+            style: text.titleSmall?.copyWith(fontWeight: FontWeight.w700),
+          ),
+          Text(
+            subtitle,
+            maxLines: 1,
+            overflow: TextOverflow.ellipsis,
+            style: text.bodySmall?.copyWith(
+              color: Theme.of(context).colorScheme.onSurfaceVariant,
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+/// Mini pantalla con una barra de abajo: sólida o de vidrio.
+class _ThemePreview extends StatelessWidget {
+  const _ThemePreview({required this.glass});
+  final bool glass;
+
+  @override
+  Widget build(BuildContext context) {
+    final scheme = Theme.of(context).colorScheme;
+    return DecoratedBox(
+      decoration: BoxDecoration(
+        gradient: LinearGradient(
+          begin: Alignment.topLeft,
+          end: Alignment.bottomRight,
+          colors: glass
+              ? [scheme.primary.withValues(alpha: 0.7), scheme.surface]
+              : [scheme.surfaceContainerHighest, scheme.surface],
+        ),
+      ),
+      child: Align(
+        alignment: Alignment.bottomCenter,
+        child: Container(
+          height: 16,
+          margin: const EdgeInsets.all(8),
+          decoration: BoxDecoration(
+            borderRadius: BorderRadius.circular(8),
+            color: glass
+                ? Colors.white.withValues(alpha: 0.22)
+                : scheme.surfaceContainer,
+            border: glass
+                ? Border.all(color: Colors.white.withValues(alpha: 0.5))
+                : null,
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+/// Mitad clara y mitad oscura, con sol y luna.
+class _AppearancePreview extends StatelessWidget {
+  const _AppearancePreview({required this.mode});
+  final ThemeMode mode;
+
+  @override
+  Widget build(BuildContext context) {
+    final scheme = Theme.of(context).colorScheme;
+    Widget half(Color bg, IconData icon, Color fg, bool on) => Expanded(
+      child: ColoredBox(
+        color: bg,
+        child: Icon(icon, color: on ? scheme.primary : fg, size: 20),
+      ),
+    );
+    return Row(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        half(
+          const Color(0xFFF4F1FB),
+          Icons.light_mode_rounded,
+          Colors.black45,
+          mode == ThemeMode.light,
+        ),
+        half(
+          const Color(0xFF111111),
+          Icons.dark_mode_rounded,
+          Colors.white54,
+          mode == ThemeMode.dark,
+        ),
+      ],
+    );
+  }
+}
+
+/// Círculos con los colores de las paletas; el elegido, marcado.
+class _ColorPreview extends StatelessWidget {
+  const _ColorPreview({required this.current});
+  final AppPalette current;
+
+  @override
+  Widget build(BuildContext context) {
+    final scheme = Theme.of(context).colorScheme;
+    final shown = [
+      current,
+      ...appPalettes.where((p) => p.id != current.id),
+    ].take(6).toList();
+    return ColoredBox(
+      color: scheme.onSurface.withValues(alpha: 0.05),
+      child: Padding(
+        padding: const EdgeInsets.all(8),
+        child: GridView.count(
+          crossAxisCount: 3,
+          mainAxisSpacing: 6,
+          crossAxisSpacing: 6,
+          physics: const NeverScrollableScrollPhysics(),
+          children: [
+            for (final p in shown)
+              Container(
+                decoration: BoxDecoration(
+                  shape: BoxShape.circle,
+                  color: p.accent,
+                  border: p.id == current.id
+                      ? Border.all(color: scheme.onSurface, width: 2)
+                      : null,
+                ),
+              ),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+/// Abre una opción en una ventana flotante (celular).
+void _showPanel(BuildContext context, _Panel panel) => showAppSheet<void>(
+  context: context,
+  builder: (sheet) => Column(
+    mainAxisSize: MainAxisSize.min,
+    children: [
+      SheetHeader(title: panel.title, icon: panel.icon),
+      _panelBody(panel, wide: false),
+      const SizedBox(height: 8),
+    ],
+  ),
+);
+
+/// Lo de adentro de cada opción (igual en la ventana y en el panel).
+Widget _panelBody(_Panel panel, {required bool wide}) => switch (panel) {
+  _Panel.tema => _ThemePanel(wide: wide),
+  _Panel.apariencia => const _AppearancePanel(),
+  _Panel.color => const _ColorPanel(),
+  _Panel.icono => _IconPanel(wide: wide),
+  _Panel.notificaciones => const _NotificationsPanel(),
+};
+
+class _ThemePanel extends ConsumerWidget {
+  const _ThemePanel({required this.wide});
+  final bool wide;
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final look = ref.watch(appearanceProvider);
+    final appearance = ref.read(appearanceProvider.notifier);
+    return Column(
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        Padding(
+          padding: const EdgeInsets.fromLTRB(16, 0, 16, 8),
+          child: ConstrainedBox(
+            constraints: const BoxConstraints(maxWidth: 560),
             child: Row(
               children: [
                 Expanded(
@@ -118,6 +826,7 @@ void _showStyle(BuildContext context) => showAppSheet<void>(
                     label: 'Clásico',
                     glass: false,
                     selected: !look.glass,
+                    tall: wide,
                     onTap: () => appearance.setGlass(false),
                   ),
                 ),
@@ -128,28 +837,28 @@ void _showStyle(BuildContext context) => showAppSheet<void>(
                     label: 'Cristal',
                     glass: true,
                     selected: look.glass,
+                    tall: wide,
                     onTap: () => appearance.setGlass(true),
                   ),
                 ),
               ],
             ),
           ),
-          SwitchListTile(
-            contentPadding: const EdgeInsets.symmetric(horizontal: 20),
-            title: const Text('Reducir transparencia'),
-            subtitle: const Text(
-              'Cambia el vidrio por un color sólido. Úsalo si la app va '
-              'lenta en un celular antiguo.',
-            ),
-            value: look.reduceTransparency,
-            onChanged: look.glass ? appearance.setReduceTransparency : null,
+        ),
+        SwitchListTile(
+          contentPadding: const EdgeInsets.symmetric(horizontal: 20),
+          title: const Text('Reducir transparencia'),
+          subtitle: const Text(
+            'Cambia el vidrio por un color sólido. Úsalo si la app va '
+            'lenta.',
           ),
-          const SizedBox(height: 8),
-        ],
-      );
-    },
-  ),
-);
+          value: look.reduceTransparency,
+          onChanged: look.glass ? appearance.setReduceTransparency : null,
+        ),
+      ],
+    );
+  }
+}
 
 /// Vista previa de un estilo: una mini pantalla con una tarjeta y una
 /// barra inferior, sólida (Clásico) o de vidrio (Cristal).
@@ -160,12 +869,16 @@ class _StyleTile extends StatelessWidget {
     required this.glass,
     required this.selected,
     required this.onTap,
+    this.tall = false,
   });
 
   final String label;
   final bool glass;
   final bool selected;
   final VoidCallback onTap;
+
+  /// Más alta (panel de la tablet).
+  final bool tall;
 
   @override
   Widget build(BuildContext context) {
@@ -185,7 +898,7 @@ class _StyleTile extends StatelessWidget {
         children: [
           AnimatedContainer(
             duration: const Duration(milliseconds: 200),
-            height: 150,
+            height: tall ? 260 : 150,
             padding: const EdgeInsets.all(10),
             decoration: BoxDecoration(
               borderRadius: BorderRadius.circular(20),
@@ -246,141 +959,224 @@ class _StyleTile extends StatelessWidget {
   }
 }
 
-void _showAppearance(BuildContext context) => showAppSheet<void>(
-  context: context,
-  builder: (sheet) => Consumer(
-    builder: (context, ref, _) {
-      final look = ref.watch(appearanceProvider);
-      final appearance = ref.read(appearanceProvider.notifier);
-      return Column(
-        mainAxisSize: MainAxisSize.min,
-        children: [
-          const SheetHeader(
-            title: 'Apariencia',
-            icon: Icons.brightness_6_outlined,
-          ),
-          Padding(
-            padding: const EdgeInsets.symmetric(horizontal: 16),
-            child: SegmentedButton<ThemeMode>(
-              segments: const [
-                ButtonSegment(
-                  value: ThemeMode.system,
-                  label: Text('Sistema'),
-                  icon: Icon(Icons.brightness_auto),
-                ),
-                ButtonSegment(
-                  value: ThemeMode.light,
-                  label: Text('Claro'),
-                  icon: Icon(Icons.light_mode_outlined),
-                ),
-                ButtonSegment(
-                  value: ThemeMode.dark,
-                  label: Text('Oscuro'),
-                  icon: Icon(Icons.dark_mode_outlined),
-                ),
-              ],
-              selected: {look.mode},
-              onSelectionChanged: (v) => appearance.setMode(v.first),
-            ),
-          ),
-          SwitchListTile(
-            contentPadding: const EdgeInsets.symmetric(horizontal: 20),
-            title: const Text('Negro puro (OLED)'),
-            subtitle: const Text(
-              'En modo oscuro, el fondo es totalmente negro para ahorrar batería.',
-            ),
-            value: look.pureBlack,
-            onChanged: appearance.setPureBlack,
-          ),
-          const SizedBox(height: 8),
-        ],
-      );
-    },
-  ),
-);
+class _AppearancePanel extends ConsumerWidget {
+  const _AppearancePanel();
 
-void _showColors(BuildContext context) => showAppSheet<void>(
-  context: context,
-  builder: (sheet) => Consumer(
-    builder: (context, ref, _) {
-      final current = ref.watch(themeControllerProvider);
-      return Column(
-        mainAxisSize: MainAxisSize.min,
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final look = ref.watch(appearanceProvider);
+    final appearance = ref.read(appearanceProvider.notifier);
+    return Column(
+      mainAxisSize: MainAxisSize.min,
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Padding(
+          padding: const EdgeInsets.symmetric(horizontal: 16),
+          child: SegmentedButton<ThemeMode>(
+            segments: const [
+              ButtonSegment(
+                value: ThemeMode.system,
+                label: Text('Sistema'),
+                icon: Icon(Icons.brightness_auto),
+              ),
+              ButtonSegment(
+                value: ThemeMode.light,
+                label: Text('Claro'),
+                icon: Icon(Icons.light_mode_outlined),
+              ),
+              ButtonSegment(
+                value: ThemeMode.dark,
+                label: Text('Oscuro'),
+                icon: Icon(Icons.dark_mode_outlined),
+              ),
+            ],
+            selected: {look.mode},
+            onSelectionChanged: (v) => appearance.setMode(v.first),
+          ),
+        ),
+        SwitchListTile(
+          contentPadding: const EdgeInsets.symmetric(horizontal: 20),
+          title: const Text('Negro puro (OLED)'),
+          subtitle: const Text(
+            'En modo oscuro, el fondo es totalmente negro para ahorrar batería.',
+          ),
+          value: look.pureBlack,
+          onChanged: appearance.setPureBlack,
+        ),
+      ],
+    );
+  }
+}
+
+class _ColorPanel extends ConsumerWidget {
+  const _ColorPanel();
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final current = ref.watch(themeControllerProvider);
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(16, 0, 16, 8),
+      child: Wrap(
+        spacing: 12,
+        runSpacing: 12,
+        alignment: WrapAlignment.center,
         children: [
-          const SheetHeader(title: 'Color', icon: Icons.palette_outlined),
-          Padding(
-            padding: const EdgeInsets.fromLTRB(16, 0, 16, 16),
-            child: Wrap(
-              spacing: 12,
-              runSpacing: 12,
-              alignment: WrapAlignment.center,
+          for (final p in appPalettes)
+            _PaletteTile(
+              palette: p,
+              selected: p.id == current.id,
+              onTap: () => ref.read(themeControllerProvider.notifier).select(p),
+            ),
+        ],
+      ),
+    );
+  }
+}
+
+/// Ícono de la app: los 12 en una cuadrícula (planos y neón).
+class _IconPanel extends ConsumerWidget {
+  const _IconPanel({required this.wide});
+  final bool wide;
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final current = ref.watch(appIconProvider);
+    final scheme = Theme.of(context).colorScheme;
+    final text = Theme.of(context).textTheme;
+
+    Future<void> pick(AppIconOption icon) async {
+      try {
+        await ref.read(appIconProvider.notifier).select(icon.id);
+        if (AppIconController.changesLater) {
+          showAppMessage('El ícono cambiará cuando salgas de la app');
+        }
+      } catch (_) {
+        showAppMessage('No se pudo cambiar el ícono');
+      }
+    }
+
+    Widget grid(bool neon) => GridView.count(
+      crossAxisCount: wide ? 6 : 3,
+      shrinkWrap: true,
+      physics: const NeverScrollableScrollPhysics(),
+      padding: const EdgeInsets.symmetric(horizontal: 16),
+      mainAxisSpacing: 12,
+      crossAxisSpacing: 12,
+      childAspectRatio: 0.78,
+      children: [
+        for (final icon in appIcons.where((i) => i.neon == neon))
+          InkWell(
+            key: ValueKey('icono-${icon.id}'),
+            borderRadius: BorderRadius.circular(18),
+            onTap: () => pick(icon),
+            child: Column(
               children: [
-                for (final p in appPalettes)
-                  _PaletteTile(
-                    palette: p,
-                    selected: p.id == current.id,
-                    onTap: () =>
-                        ref.read(themeControllerProvider.notifier).select(p),
+                AnimatedContainer(
+                  duration: const Duration(milliseconds: 200),
+                  padding: const EdgeInsets.all(3),
+                  decoration: BoxDecoration(
+                    borderRadius: BorderRadius.circular(22),
+                    border: Border.all(
+                      color: icon.id == current
+                          ? scheme.primary
+                          : Colors.transparent,
+                      width: 3,
+                    ),
                   ),
+                  child: ClipRRect(
+                    borderRadius: BorderRadius.circular(17),
+                    child: AspectRatio(
+                      aspectRatio: 1,
+                      child: Image.asset(icon.asset, fit: BoxFit.cover),
+                    ),
+                  ),
+                ),
+                const SizedBox(height: 4),
+                Text(
+                  icon.name,
+                  maxLines: 1,
+                  style: text.labelMedium?.copyWith(
+                    fontWeight: icon.id == current
+                        ? FontWeight.w800
+                        : FontWeight.w500,
+                  ),
+                ),
               ],
             ),
           ),
-        ],
-      );
-    },
-  ),
-);
+      ],
+    );
 
-void _showAccount(BuildContext context) => showAppSheet<void>(
-  context: context,
-  builder: (sheet) => Consumer(
-    builder: (context, ref, _) {
-      final user = AppConfig.hasSupabase
-          ? ref.watch(currentUserProvider)
-          : null;
-      return Column(
-        mainAxisSize: MainAxisSize.min,
-        children: [
-          SheetHeader(
-            title: 'Cuenta',
-            icon: Icons.person_outline,
-            subtitle: user?.email,
+    Widget label(String t) => Padding(
+      padding: const EdgeInsets.fromLTRB(22, 4, 22, 8),
+      child: Text(
+        t.toUpperCase(),
+        style: TextStyle(
+          fontSize: 12,
+          letterSpacing: 1,
+          fontWeight: FontWeight.w700,
+          color: scheme.onSurfaceVariant,
+        ),
+      ),
+    );
+
+    return Column(
+      mainAxisSize: MainAxisSize.min,
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        label('Planos'),
+        grid(false),
+        const SizedBox(height: 12),
+        label('Neón'),
+        grid(true),
+        Padding(
+          padding: const EdgeInsets.fromLTRB(22, 12, 22, 0),
+          child: Text(
+            AppIconController.changesLater
+                ? 'En Android el ícono cambia al salir de la app (si no '
+                      'suena música) y puede tardar unos segundos.'
+                : 'iOS te avisará que cambiaste el ícono.',
+            style: text.bodySmall?.copyWith(color: scheme.onSurfaceVariant),
           ),
-          SwitchListTile(
-            contentPadding: const EdgeInsets.symmetric(horizontal: 20),
-            secondary: const Icon(Icons.graphic_eq_rounded),
-            title: const Text('Mostrar lo que escucho'),
-            subtitle: const Text(
-              'Tus seguidores ven "Escuchando ahora" en tu perfil.',
+        ),
+      ],
+    );
+  }
+}
+
+class _NotificationsPanel extends ConsumerWidget {
+  const _NotificationsPanel();
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final prefs = ref.watch(pushPrefsProvider).value;
+    return Column(
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        if (prefs == null)
+          const Padding(
+            padding: EdgeInsets.all(24),
+            child: CircularProgressIndicator(),
+          )
+        else
+          for (final MapEntry(key: kind, value: label) in pushKinds.entries)
+            SwitchListTile(
+              contentPadding: const EdgeInsets.symmetric(horizontal: 20),
+              title: Text(label),
+              value: prefs[kind] ?? true,
+              onChanged: (on) async {
+                try {
+                  await ref
+                      .read(socialRepositoryProvider)
+                      ?.setPushPref(kind, on);
+                } catch (_) {}
+                ref.invalidate(pushPrefsProvider);
+              },
             ),
-            value: ref.watch(shareNowPlayingProvider),
-            onChanged: ref.read(shareNowPlayingProvider.notifier).set,
-          ),
-          SheetAction(
-            icon: Icons.notifications_outlined,
-            label: 'Notificaciones',
-            subtitle: 'Elige qué avisos te llegan al celular',
-            onTap: () {
-              Navigator.of(sheet).pop();
-              _showNotifications(context);
-            },
-          ),
-          SheetAction(
-            icon: Icons.logout,
-            label: 'Cerrar sesión',
-            onTap: () async {
-              Navigator.of(sheet).pop();
-              // Este celular deja de recibir avisos de esta cuenta.
-              await forgetPushToken(ref.read(socialRepositoryProvider));
-              await ref.read(supabaseProvider).auth.signOut();
-            },
-          ),
-          const SizedBox(height: 8),
-        ],
-      );
-    },
-  ),
-);
+      ],
+    );
+  }
+}
 
 class _PaletteTile extends StatelessWidget {
   const _PaletteTile({
@@ -446,42 +1242,3 @@ class _PaletteTile extends StatelessWidget {
     );
   }
 }
-
-void _showNotifications(BuildContext context) => showAppSheet<void>(
-  context: context,
-  builder: (sheet) => Consumer(
-    builder: (context, ref, _) {
-      final prefs = ref.watch(pushPrefsProvider).value;
-      return Column(
-        mainAxisSize: MainAxisSize.min,
-        children: [
-          const SheetHeader(
-            title: 'Notificaciones',
-            icon: Icons.notifications_outlined,
-          ),
-          if (prefs == null)
-            const Padding(
-              padding: EdgeInsets.all(24),
-              child: CircularProgressIndicator(),
-            )
-          else
-            for (final MapEntry(key: kind, value: label) in pushKinds.entries)
-              SwitchListTile(
-                contentPadding: const EdgeInsets.symmetric(horizontal: 20),
-                title: Text(label),
-                value: prefs[kind] ?? true,
-                onChanged: (on) async {
-                  try {
-                    await ref
-                        .read(socialRepositoryProvider)
-                        ?.setPushPref(kind, on);
-                  } catch (_) {}
-                  ref.invalidate(pushPrefsProvider);
-                },
-              ),
-          const SizedBox(height: 8),
-        ],
-      );
-    },
-  ),
-);

@@ -85,6 +85,10 @@ flutter:
   # the material Icons class.
   uses-material-design: true
 
+  # Vistas previas de los íconos de la app (Ajustes > Ícono de la app).
+  assets:
+    - assets/app_icons/
+
   # To add assets to your application, add an assets section, like this:
   # assets:
   #   - images/a_dot_burr.jpeg

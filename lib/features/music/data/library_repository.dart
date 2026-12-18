@@ -43,6 +43,25 @@ abstract class LibraryRepository {
   /// volver a bajarlas en otro. Sin cuenta, la lista está vacía.
   Future<List<Track>> savedDownloads();
   Future<void> setSavedDownload(Track track, bool value);
+
+  /// "No me interesa": canciones que no se usan para recomendar.
+  Future<List<Track>> notInterested();
+
+  /// Marca [track] como "No me interesa": la quita del historial y la guarda
+  /// en la lista. Devuelve lo necesario para deshacerlo.
+  Future<NotInterestedUndo> markNotInterested(Track track);
+
+  /// Deshace [markNotInterested]: vuelve al historial como estaba.
+  Future<void> undoNotInterested(NotInterestedUndo undo);
+}
+
+/// Lo que se quitó al marcar "No me interesa", para poder deshacerlo.
+class NotInterestedUndo {
+  const NotInterestedUndo(this.track, [this.data]);
+  final Track track;
+
+  /// Datos propios de cada repositorio (horas de escucha o posiciones).
+  final Object? data;
 }
 
 /// Guarda la canción en la tabla `tracks` (si no estaba) y devuelve su id.
@@ -292,6 +311,63 @@ class SupabaseLibraryRepository implements LibraryRepository {
           .eq('track_id', id);
     }
   }
+
+  @override
+  Future<List<Track>> notInterested() async {
+    try {
+      final rows = await _db
+          .from('not_interested')
+          .select('tracks($_trackCols)')
+          .eq('user_id', _uid);
+      return [
+        for (final r in rows)
+          Track.fromJson(r['tracks'] as Map<String, dynamic>),
+      ];
+    } catch (_) {
+      // Sin la tabla (falta correr el SQL) no hay lista.
+      return const [];
+    }
+  }
+
+  @override
+  Future<NotInterestedUndo> markNotInterested(Track track) async {
+    final id = await _trackId(track);
+    final rows = await _db
+        .from('listening_history')
+        .delete()
+        .eq('user_id', _uid)
+        .eq('track_id', id)
+        .select('played_at');
+    try {
+      await _db.from('not_interested').upsert({
+        'user_id': _uid,
+        'track_id': id,
+      });
+    } catch (_) {
+      // Sin la tabla, al menos sale del historial.
+    }
+    return NotInterestedUndo(track, [
+      for (final r in rows) r['played_at'] as String,
+    ]);
+  }
+
+  @override
+  Future<void> undoNotInterested(NotInterestedUndo undo) async {
+    final id = await _trackId(undo.track);
+    try {
+      await _db
+          .from('not_interested')
+          .delete()
+          .eq('user_id', _uid)
+          .eq('track_id', id);
+    } catch (_) {}
+    final plays = (undo.data as List?)?.cast<String>() ?? const <String>[];
+    if (plays.isEmpty) return;
+    await _db.from('listening_history').insert([
+      for (final at in plays)
+        {'user_id': _uid, 'track_id': id, 'played_at': at},
+    ]);
+  }
 }
 
 /// Guarda todo en el dispositivo. Se usa cuando no hay Supabase configurado.
@@ -299,6 +375,7 @@ class LocalLibraryRepository implements LibraryRepository {
   static const _favKey = 'lib_favorites';
   static const _plKey = 'lib_playlists';
   static const _histKey = 'lib_history';
+  static const _hiddenKey = 'lib_not_interested';
 
   Future<SharedPreferences> get _prefs => SharedPreferences.getInstance();
 
@@ -435,4 +512,32 @@ class LocalLibraryRepository implements LibraryRepository {
 
   @override
   Future<void> setSavedDownload(Track track, bool value) async {}
+
+  @override
+  Future<List<Track>> notInterested() => _tracks(_hiddenKey);
+
+  @override
+  Future<NotInterestedUndo> markNotInterested(Track track) async {
+    final history = await _tracks(_histKey);
+    final at = history.indexOf(track);
+    if (at >= 0) {
+      history.removeAt(at);
+      await _saveTracks(_histKey, history);
+    }
+    final hidden = (await notInterested())
+      ..remove(track)
+      ..insert(0, track);
+    await _saveTracks(_hiddenKey, hidden);
+    return NotInterestedUndo(track, at);
+  }
+
+  @override
+  Future<void> undoNotInterested(NotInterestedUndo undo) async {
+    await _saveTracks(_hiddenKey, (await notInterested())..remove(undo.track));
+    final at = undo.data as int?;
+    if (at == null || at < 0) return;
+    final history = (await _tracks(_histKey))..remove(undo.track);
+    history.insert(at.clamp(0, history.length), undo.track);
+    await _saveTracks(_histKey, history);
+  }
 }

@@ -38,8 +38,10 @@ final musicSourceProvider = Provider<MusicSource>((ref) {
   final direct = YoutubeDirectSource(
     charts: AppConfig.hasYoutube ? api : null,
     newPipe: NewPipeStreams.supported ? NewPipeStreams() : null,
-    // iPhone y computadora: YouTube Music leído desde Dart.
-    catalog: NewPipeStreams.supported ? null : YoutubeMusicClient(),
+    // YouTube Music leído desde Dart: catálogo en iPhone y computadora; en
+    // Android, solo para artistas (búsqueda y álbumes), con NewPipe de
+    // reserva.
+    catalog: YoutubeMusicClient(),
   );
   ref.onDispose(direct.close);
   return direct;
@@ -152,15 +154,23 @@ final relatedArtistsProvider = FutureProvider<List<Artist>>((ref) async {
 final recommendationsProvider = FutureProvider<List<Track>>((ref) async {
   final source = ref.watch(musicSourceProvider);
   final repo = ref.watch(libraryRepositoryProvider);
-  final recent = await repo.recentlyPlayed(limit: 10);
+  final hidden = (await ref.watch(notInterestedProvider.future)).toSet();
+  final recent = [
+    for (final t in await repo.recentlyPlayed(limit: 10))
+      if (!hidden.contains(t)) t,
+  ];
   final favs = await repo.favorites();
-  final seeds = <Track>{...recent.take(3), ...favs.take(2)}.toList();
+  final seeds = <Track>{
+    ...recent.take(3),
+    ...favs.where((t) => !hidden.contains(t)).take(2),
+  }.toList();
   if (seeds.isEmpty) return const [];
   final lists = await Future.wait([
     for (final s in seeds)
       source.related(s, limit: 12).catchError((Object _) => <Track>[]),
   ]);
-  final skip = {...recent.take(10)};
+  // Ni lo que acabas de oír ni lo que marcaste "No me interesa".
+  final skip = {...recent.take(10), ...hidden};
   final out = <Track>[];
   // Intercala: 1.ª de cada radio, luego 2.ª de cada una, etc.
   for (var i = 0; out.length < 25; i++) {
@@ -359,6 +369,15 @@ final recentlyPlayedProvider = FutureProvider<List<Track>>(
   (ref) => ref.watch(libraryRepositoryProvider).recentlyPlayed(),
 );
 
+/// Canciones marcadas "No me interesa" (no se usan para recomendar).
+final notInterestedProvider = FutureProvider<List<Track>>((ref) async {
+  try {
+    return await ref.watch(libraryRepositoryProvider).notInterested();
+  } catch (_) {
+    return const [];
+  }
+});
+
 /// Acciones de biblioteca que además refrescan las pantallas afectadas.
 /// Si algo falla, se avisa en pantalla (antes fallaba sin decir nada).
 class LibraryActions {
@@ -419,6 +438,27 @@ class LibraryActions {
           ..invalidate(playlistsProvider)
           ..invalidate(playlistTracksProvider(id));
       });
+
+  /// "No me interesa": sale de lo escuchado y de las recomendaciones, con
+  /// opción de deshacer.
+  Future<void> notInterested(Track track) =>
+      _guard('marcar "No me interesa"', () async {
+        final undo = await _repo.markNotInterested(track);
+        _refreshHistory();
+        showAppMessage(
+          'No te la volveremos a recomendar',
+          actionLabel: 'Deshacer',
+          onAction: () => _guard('deshacer', () async {
+            await _repo.undoNotInterested(undo);
+            _refreshHistory();
+          }),
+        );
+      });
+
+  void _refreshHistory() => _ref
+    ..invalidate(recentlyPlayedProvider)
+    ..invalidate(notInterestedProvider)
+    ..invalidate(recommendationsProvider);
 }
 
 final libraryActionsProvider = Provider<LibraryActions>(LibraryActions.new);

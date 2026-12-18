@@ -310,7 +310,7 @@ void main() {
 
     await tester.tap(find.byTooltip('Ajustes').first);
     await tester.pumpAndSettle();
-    await tester.tap(find.text('Estilo'));
+    await tester.tap(find.text('Tema'));
     await tester.pumpAndSettle();
     await tester.tap(find.byKey(const ValueKey('estilo-cristal')));
     await tester.pumpAndSettle();
@@ -319,7 +319,7 @@ void main() {
     expect(prefs.getBool('ui_glass'), isTrue);
     // La ventana de Ajustes ya es de vidrio y desenfoca lo de atrás.
     expect(find.byType(BackdropFilter), findsWidgets);
-    final glass = GlassTheme.of(tester.element(find.text('Estilo').first));
+    final glass = GlassTheme.of(tester.element(find.text('Tema').first));
     expect(glass.enabled, isTrue);
 
     // Reducir transparencia: sin desenfoque.

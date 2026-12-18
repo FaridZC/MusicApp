@@ -48,6 +48,12 @@ class YoutubeDirectSource implements MusicSource, ArtistCatalog, AlbumCatalog {
   /// [catalog].
   MusicCatalog? get _catalog => newPipe ?? catalog;
 
+  /// Para artistas (búsqueda y álbumes) se prefiere YouTube Music leído
+  /// desde Dart también en Android: NewPipe busca los álbumes en la pestaña
+  /// "Lanzamientos" del canal, que muchos artistas no tienen, y su foto a
+  /// veces es una miniatura de video. NewPipe queda de reserva.
+  List<MusicCatalog> get _artistCatalogs => [?catalog, ?newPipe];
+
   final yt.YoutubeExplode _yt;
 
   /// Fuente con la API oficial, solo para los rankings por país (cuestan 1
@@ -181,8 +187,7 @@ class YoutubeDirectSource implements MusicSource, ArtistCatalog, AlbumCatalog {
     if (hit != null && DateTime.now().difference(hit.$1) < _cacheTtl) {
       return hit.$2;
     }
-    final np = _catalog;
-    if (np != null) {
+    for (final np in _artistCatalogs) {
       try {
         final found = [
           for (final m in await np.musicSearch(q, filter: 'music_artists'))
@@ -198,7 +203,7 @@ class YoutubeDirectSource implements MusicSource, ArtistCatalog, AlbumCatalog {
           return found;
         }
       } catch (_) {
-        // Seguimos con la búsqueda de canales.
+        // Probamos con el siguiente; al final, la búsqueda de canales.
       }
     }
     final list = await _yt.search.searchContent(
@@ -330,9 +335,20 @@ class YoutubeDirectSource implements MusicSource, ArtistCatalog, AlbumCatalog {
 
   @override
   Future<List<Album>> artistAlbums(String artistId) async {
-    final np = _catalog;
-    if (np == null || !artistId.startsWith('UC')) return const [];
-    return _albums('artist:$artistId', () => np.artistAlbums(artistId));
+    if (!artistId.startsWith('UC')) return const [];
+    return _albums('artist:$artistId', () async {
+      Object? error;
+      for (final np in _artistCatalogs) {
+        try {
+          final list = await np.artistAlbums(artistId);
+          if (list.isNotEmpty) return list;
+        } catch (e) {
+          error = e;
+        }
+      }
+      if (error != null) throw error;
+      return const [];
+    });
   }
 
   @override

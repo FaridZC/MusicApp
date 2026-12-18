@@ -50,6 +50,7 @@ class MusicHomeScreen extends ConsumerWidget {
             ..invalidate(topTracksProvider)
             ..invalidate(recommendationsProvider)
             ..invalidate(recentlyPlayedProvider)
+            ..invalidate(favoritesProvider)
             ..invalidate(playlistsProvider);
         },
         child: ListView(
@@ -60,7 +61,7 @@ class MusicHomeScreen extends ConsumerWidget {
               child: Text(_greeting()),
             ),
             const SizedBox(height: 16),
-            _QuickAccessGrid(playlists: playlists),
+            _LibraryShortcuts(playlists: playlists),
             if (recent.isNotEmpty) ...[
               const SectionTitle('Escuchado recientemente'),
               _TrackCarousel(tracks: recent),
@@ -90,62 +91,189 @@ class MusicHomeScreen extends ConsumerWidget {
   }
 }
 
-class _QuickAccessGrid extends StatelessWidget {
-  const _QuickAccessGrid({required this.playlists});
+/// Favoritos (tarjeta ancha con reproducir) y "Tus listas" (fila que se
+/// desliza, con "+ Nueva lista" al final). Ocupa siempre el mismo alto,
+/// tengas 1 lista o 50.
+class _LibraryShortcuts extends ConsumerWidget {
+  const _LibraryShortcuts({required this.playlists});
   final List<Playlist> playlists;
 
   @override
-  Widget build(BuildContext context) {
-    final items = <(String, String, Widget)>[
-      (
-        favoritesId,
-        'Favoritos',
-        const PlaylistCover(covers: [], size: 52, icon: Icons.favorite),
-      ),
-      for (final p in playlists.take(5))
-        (p.id, p.name, PlaylistCover(covers: p.covers, size: 52)),
-    ];
+  Widget build(BuildContext context, WidgetRef ref) {
+    final favs = ref.watch(favoritesProvider).value;
     final scheme = Theme.of(context).colorScheme;
-    return Padding(
-      padding: const EdgeInsets.symmetric(horizontal: 16),
-      child: LayoutBuilder(
-        builder: (context, box) {
-          final w = (box.maxWidth - 8) / 2;
-          return Wrap(
-            spacing: 8,
-            runSpacing: 8,
-            children: [
-              for (final (id, name, cover) in items)
-                SizedBox(
-                  width: w,
-                  child: Material(
-                    color: scheme.surfaceContainer,
-                    borderRadius: BorderRadius.circular(12),
-                    clipBehavior: Clip.antiAlias,
-                    child: InkWell(
-                      onTap: () => context.go('/musica/biblioteca/lista/$id'),
-                      child: Row(
-                        children: [
-                          cover,
-                          const SizedBox(width: 10),
-                          Expanded(
-                            child: Text(
-                              name,
-                              maxLines: 2,
-                              overflow: TextOverflow.ellipsis,
-                              style: const TextStyle(
-                                fontWeight: FontWeight.w600,
-                              ),
-                            ),
+    final text = Theme.of(context).textTheme;
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Padding(
+          padding: const EdgeInsets.symmetric(horizontal: 16),
+          child: AppCard(
+            key: const ValueKey('inicio-favoritos'),
+            onTap: () => context.go('/musica/biblioteca/lista/$favoritesId'),
+            padding: const EdgeInsets.all(12),
+            child: Row(
+              children: [
+                Container(
+                  width: 64,
+                  height: 64,
+                  decoration: BoxDecoration(
+                    borderRadius: BorderRadius.circular(16),
+                    gradient: LinearGradient(
+                      begin: Alignment.topLeft,
+                      end: Alignment.bottomRight,
+                      colors: [
+                        Color.lerp(scheme.primary, Colors.white, 0.25)!,
+                        scheme.primary,
+                      ],
+                    ),
+                    boxShadow: [
+                      BoxShadow(
+                        color: scheme.primary.withValues(alpha: 0.30),
+                        blurRadius: 14,
+                      ),
+                    ],
+                  ),
+                  child: Icon(
+                    Icons.favorite_rounded,
+                    color: scheme.onPrimary,
+                    size: 30,
+                  ),
+                ),
+                const SizedBox(width: 14),
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(
+                        'Favoritos',
+                        style: text.titleMedium?.copyWith(
+                          fontWeight: FontWeight.w700,
+                        ),
+                      ),
+                      if (favs != null)
+                        Text(
+                          favs.length == 1
+                              ? '1 canción'
+                              : '${favs.length} canciones',
+                          style: text.bodySmall?.copyWith(
+                            color: scheme.onSurfaceVariant,
                           ),
-                        ],
+                        ),
+                    ],
+                  ),
+                ),
+                if (favs != null && favs.isNotEmpty)
+                  GlassIconButton(
+                    tonal: true,
+                    tooltip: 'Reproducir Favoritos',
+                    icon: const Icon(Icons.play_arrow_rounded),
+                    onPressed: () =>
+                        ref.read(playerProvider.notifier).playTracks(favs),
+                  ),
+              ],
+            ),
+          ),
+        ),
+        SectionTitle(
+          'Tus listas',
+          trailing: TextButton(
+            onPressed: () => context.go('/musica/biblioteca'),
+            child: const Text('Ver todas'),
+          ),
+        ),
+        SizedBox(
+          height: 186,
+          child: ListView.separated(
+            scrollDirection: Axis.horizontal,
+            padding: const EdgeInsets.symmetric(horizontal: 16),
+            itemCount: playlists.length + 1,
+            separatorBuilder: (_, _) => const SizedBox(width: 12),
+            itemBuilder: (context, i) {
+              if (i == playlists.length) {
+                return _ListTile(
+                  key: const ValueKey('inicio-nueva-lista'),
+                  cover: AppCard(
+                    radius: 16,
+                    child: SizedBox.square(
+                      dimension: 128,
+                      child: Icon(
+                        Icons.add_rounded,
+                        size: 44,
+                        color: scheme.onSurfaceVariant,
                       ),
                     ),
                   ),
-                ),
-            ],
-          );
-        },
+                  title: 'Nueva lista',
+                  onTap: () async {
+                    final name = await askPlaylistName(context);
+                    if (name != null) {
+                      await ref
+                          .read(libraryActionsProvider)
+                          .createPlaylist(name);
+                    }
+                  },
+                );
+              }
+              final p = playlists[i];
+              return _ListTile(
+                cover: PlaylistCover(covers: p.covers, size: 128),
+                title: p.name,
+                subtitle: p.trackCount == 1
+                    ? '1 canción'
+                    : '${p.trackCount} canciones',
+                onTap: () => context.go('/musica/biblioteca/lista/${p.id}'),
+              );
+            },
+          ),
+        ),
+      ],
+    );
+  }
+}
+
+/// Una lista en la fila "Tus listas": portada, nombre y canciones.
+class _ListTile extends StatelessWidget {
+  const _ListTile({
+    super.key,
+    required this.cover,
+    required this.title,
+    required this.onTap,
+    this.subtitle,
+  });
+  final Widget cover;
+  final String title;
+  final String? subtitle;
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    final scheme = Theme.of(context).colorScheme;
+    return InkWell(
+      borderRadius: BorderRadius.circular(16),
+      onTap: onTap,
+      child: SizedBox(
+        width: 128,
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            IgnorePointer(child: cover),
+            const SizedBox(height: 8),
+            Text(
+              title,
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+              style: const TextStyle(fontWeight: FontWeight.w600),
+            ),
+            if (subtitle != null)
+              Text(
+                subtitle!,
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                style: TextStyle(fontSize: 12, color: scheme.onSurfaceVariant),
+              ),
+          ],
+        ),
       ),
     );
   }
@@ -825,5 +953,74 @@ class _TrackList extends ConsumerWidget {
             );
           },
         );
+  }
+}
+
+/// "Tus listas" en la barra lateral de la tablet: Favoritos, tus listas y
+/// "Nueva lista".
+class SidebarPlaylists extends ConsumerWidget {
+  const SidebarPlaylists({super.key});
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final playlists = ref.watch(playlistsProvider).value ?? const <Playlist>[];
+    final scheme = Theme.of(context).colorScheme;
+    Widget row(Widget cover, String name, VoidCallback onTap) => InkWell(
+      borderRadius: BorderRadius.circular(12),
+      onTap: onTap,
+      child: Padding(
+        padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
+        child: Row(
+          children: [
+            cover,
+            const SizedBox(width: 12),
+            Expanded(
+              child: Text(name, maxLines: 1, overflow: TextOverflow.ellipsis),
+            ),
+          ],
+        ),
+      ),
+    );
+    return ListView(
+      padding: const EdgeInsets.only(top: 4),
+      children: [
+        Padding(
+          padding: const EdgeInsets.fromLTRB(12, 12, 12, 6),
+          child: Text(
+            'TUS LISTAS',
+            style: TextStyle(
+              fontSize: 12,
+              letterSpacing: 1,
+              fontWeight: FontWeight.w700,
+              color: scheme.onSurfaceVariant,
+            ),
+          ),
+        ),
+        row(
+          const PlaylistCover(covers: [], size: 32, icon: Icons.favorite),
+          'Favoritos',
+          () => context.go('/musica/biblioteca/lista/$favoritesId'),
+        ),
+        for (final p in playlists)
+          row(
+            PlaylistCover(covers: p.covers, size: 32),
+            p.name,
+            () => context.go('/musica/biblioteca/lista/${p.id}'),
+          ),
+        row(
+          SizedBox.square(
+            dimension: 32,
+            child: Icon(Icons.add_rounded, color: scheme.primary),
+          ),
+          'Nueva lista',
+          () async {
+            final name = await askPlaylistName(context);
+            if (name != null) {
+              await ref.read(libraryActionsProvider).createPlaylist(name);
+            }
+          },
+        ),
+      ],
+    );
   }
 }

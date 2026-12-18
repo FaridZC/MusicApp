@@ -121,7 +121,7 @@ class _UpdateSheetState extends ConsumerState<_UpdateSheet> {
                 case OtaStatus.PERMISSION_NOT_GRANTED_ERROR:
                   _progress = null;
                   _error =
-                      'Permite "Instalar apps desconocidas" para Music App '
+                      'Permite "Instalar apps desconocidas" para Veyra '
                       'en los ajustes del celular y vuelve a intentarlo.';
                 case OtaStatus.CANCELED:
                   _progress = null;

@@ -233,7 +233,7 @@ class LyricsCard extends ConsumerWidget {
                     ),
                     SizedBox(width: 1.5 * u),
                     Text(
-                      'Music App',
+                      'Veyra',
                       style: TextStyle(
                         color: Colors.white70,
                         fontSize: 3.6 * u,

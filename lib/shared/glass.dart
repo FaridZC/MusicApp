@@ -11,7 +11,7 @@ class GlassTheme extends ThemeExtension<GlassTheme> {
     this.pureBlack = false,
   });
 
-  /// Estilo Cristal elegido en Ajustes > Estilo.
+  /// Estilo Cristal elegido en Ajustes > Tema.
   final bool enabled;
 
   /// "Reducir transparencia": el vidrio pasa a color sólido, sin desenfoque
@@ -382,5 +382,63 @@ class GlassBackdrop extends StatelessWidget {
         Positioned.fill(child: child),
       ],
     );
+  }
+}
+
+/// Tarjeta tocable: de vidrio en Cristal y sólida (color de superficie del
+/// tema) en Clásico. La usan Inicio (Favoritos y listas) y Ajustes.
+class AppCard extends StatelessWidget {
+  const AppCard({
+    super.key,
+    required this.child,
+    this.onTap,
+    this.radius = 22,
+    this.padding = EdgeInsets.zero,
+    this.highlighted = false,
+  });
+
+  final Widget child;
+  final VoidCallback? onTap;
+  final double radius;
+  final EdgeInsetsGeometry padding;
+
+  /// Marcada (opción elegida): borde del color del tema.
+  final bool highlighted;
+
+  @override
+  Widget build(BuildContext context) {
+    final scheme = Theme.of(context).colorScheme;
+    final glass = GlassTheme.of(context).enabled;
+    final shape = RoundedRectangleBorder(
+      borderRadius: BorderRadius.circular(radius),
+      side: highlighted
+          ? BorderSide(color: scheme.primary, width: 2)
+          : BorderSide.none,
+    );
+    final inner = Material(
+      type: MaterialType.transparency,
+      shape: shape,
+      clipBehavior: Clip.antiAlias,
+      child: InkWell(
+        onTap: onTap,
+        child: Padding(padding: padding, child: child),
+      ),
+    );
+    if (!glass) {
+      return Material(
+        color: scheme.surfaceContainer,
+        shape: shape,
+        clipBehavior: Clip.antiAlias,
+        child: inner,
+      );
+    }
+    final card = GlassSurface(
+      borderRadius: BorderRadius.circular(radius),
+      opacity: 0.45,
+      sigma: 18,
+      shadow: false,
+      child: inner,
+    );
+    return onTap == null ? card : PressScale(scale: 0.97, child: card);
   }
 }

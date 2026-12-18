@@ -174,8 +174,11 @@ final routerProvider = Provider<GoRouter>((ref) {
             ),
           ),
           StatefulShellRoute.indexedStack(
-            builder: (context, state, shell) =>
-                AppShell(navigationShell: shell, destinations: _musicTabs),
+            builder: (context, state, shell) => AppShell(
+              navigationShell: shell,
+              destinations: _musicTabs,
+              sidebarExtra: const SidebarPlaylists(),
+            ),
             branches: [
               _branch('/musica', const MusicHomeScreen()),
               _branch('/musica/rankings', const RankingsScreen()),
@@ -226,8 +229,11 @@ final routerProvider = Provider<GoRouter>((ref) {
             ],
           ),
           StatefulShellRoute.indexedStack(
-            builder: (context, state, shell) =>
-                AppShell(navigationShell: shell, destinations: _socialTabs),
+            builder: (context, state, shell) => AppShell(
+              navigationShell: shell,
+              destinations: _socialTabs,
+              inMusic: false,
+            ),
             branches: [
               _branch('/social', const SocialHomeScreen()),
               _branch('/social/mensajes', const MessagesScreen()),

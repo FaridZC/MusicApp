@@ -21,7 +21,6 @@ Future<T?> showAppSheet<T>({
   double height = 0.75,
 }) {
   final frosted = frostedSheets.value;
-  final reduce = GlassTheme.of(context).reduceTransparency;
   return showGeneralDialog<T>(
     context: context,
     // El navegador raíz queda encima de la barra inferior y del reproductor.
@@ -53,8 +52,11 @@ Future<T?> showAppSheet<T>({
           child: child,
         ),
       );
-      if (!frosted || reduce) return sheet;
-      // Lo de atrás se desenfoca un poco (crece con la apertura).
+      // Se lee aquí (no al abrir) para que "Reducir transparencia" quite el
+      // desenfoque en el acto.
+      if (GlassTheme.of(context).reduceTransparency) return sheet;
+      // Lo de atrás se desenfoca (crece con la apertura), en Cristal y en
+      // Clásico; con el reproductor abierto, un poco menos.
       return Stack(
         children: [
           Positioned.fill(
@@ -62,7 +64,7 @@ Future<T?> showAppSheet<T>({
               child: AnimatedBuilder(
                 animation: animation,
                 builder: (context, _) {
-                  final s = 6 * animation.value;
+                  final s = (frosted ? 6 : 8) * animation.value;
                   return BackdropFilter(
                     filter: ImageFilter.blur(sigmaX: s, sigmaY: s),
                     child: const SizedBox.expand(),
