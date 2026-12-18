@@ -42,7 +42,10 @@ Future<void> goToAlbum(BuildContext context, WidgetRef ref, Track track) async {
     return;
   }
   player.collapse();
-  router.push(albumLocation(album));
+  // `go` y no `push`: el álbum vive en la pestaña Buscar. Empujarlo desde
+  // otra pestaña (Inicio, el reproductor) dejaba Buscar en blanco y trabada
+  // en iPhone. Así queda Buscar → Álbum y Atrás vuelve a Buscar.
+  router.go(albumLocation(album));
 }
 
 /// Fila desplazable de álbumes: los que coinciden con la búsqueda o, con

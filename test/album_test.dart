@@ -62,7 +62,26 @@ void main() {
       tester.element(find.byType(MusicApp)),
     );
 
-    // Menú de una canción: "Ir al álbum".
+    // Menú de una canción: "Ir al álbum". Los accesos a Favoritos y listas
+    // empujan las canciones hacia abajo: primero se desplaza hasta la canción.
+    await tester.scrollUntilVisible(
+      find.byType(TrackTile).first,
+      300,
+      scrollable: find
+          .byWidgetPredicate(
+            (w) => w is Scrollable && w.axisDirection == AxisDirection.down,
+          )
+          .first,
+    );
+    await tester.drag(
+      find
+          .byWidgetPredicate(
+            (w) => w is Scrollable && w.axisDirection == AxisDirection.down,
+          )
+          .first,
+      const Offset(0, -200),
+    );
+    await tester.pumpAndSettle();
     await tester.longPress(find.byType(TrackTile).first);
     await tester.pumpAndSettle();
     await tester.tap(find.text('Ir al álbum'));

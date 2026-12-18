@@ -49,6 +49,8 @@ class MainActivity : AudioServiceActivity() {
             flutterEngine?.dartExecutor?.binaryMessenger?.let {
                 MethodChannel(it, "musicapp/app").invokeMethod("closed", null)
             }
+            // Ícono elegido en Ajustes que quedó pendiente.
+            AppIconBridge.applyPending(this)
         }
         super.onDestroy()
     }
@@ -58,5 +60,6 @@ class MainActivity : AudioServiceActivity() {
         NewPipeBridge.register(this, flutterEngine.dartExecutor.binaryMessenger)
         KaraokeBridge.register(flutterEngine.dartExecutor.binaryMessenger)
         CrashLog.register(this, flutterEngine.dartExecutor.binaryMessenger)
+        AppIconBridge.register(this, flutterEngine.dartExecutor.binaryMessenger)
     }
 }

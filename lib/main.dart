@@ -6,6 +6,7 @@ import 'package:material_ui/material_ui.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 
 import 'core/account_sync.dart';
+import 'core/app_icon.dart';
 import 'core/config.dart';
 import 'core/crash_report.dart';
 import 'core/messenger.dart';
@@ -16,6 +17,7 @@ import 'core/theme/appearance_controller.dart';
 import 'core/theme/theme_controller.dart';
 import 'features/music/data/music_providers.dart';
 import 'features/music/player/audio_engine.dart';
+import 'features/music/player/player_controller.dart';
 import 'features/social/data/now_playing.dart';
 import 'features/social/data/social_providers.dart';
 import 'features/settings/update_sheet.dart';
@@ -56,8 +58,14 @@ class _MusicAppState extends ConsumerState<MusicApp> {
   void initState() {
     super.initState();
     _lifecycle = AppLifecycleListener(
-      onHide: () =>
-          ref.read(socialRepositoryProvider)?.touchLastSeen().ignore(),
+      onHide: () {
+        ref.read(socialRepositoryProvider)?.touchLastSeen().ignore();
+        // Android: el ícono elegido en Ajustes cambia al salir de la app,
+        // solo si no suena música (algunos lanzadores cierran la app).
+        if (!ref.read(playerProvider).isPlaying) {
+          unawaited(AppIconController.applyPending());
+        }
+      },
     );
     // Si la app se cerró de golpe la vez anterior, muestra el motivo.
     WidgetsBinding.instance.addPostFrameCallback((_) async {
@@ -92,7 +100,7 @@ class _MusicAppState extends ConsumerState<MusicApp> {
       reduceTransparency: look.reduceTransparency,
     );
     return MaterialApp.router(
-      title: 'Music App',
+      title: 'Veyra',
       debugShowCheckedModeBanner: false,
       scaffoldMessengerKey: appMessenger,
       theme: palette.toTheme(Brightness.light, glass: glass),

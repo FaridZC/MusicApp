@@ -42,4 +42,16 @@ void main() {
     await repo.recordPlay(a);
     expect(await repo.recentlyPlayed(), [a, b]);
   });
+
+  test('No me interesa: sale del historial y se puede deshacer', () async {
+    await repo.recordPlay(a);
+    await repo.recordPlay(b);
+    final undo = await repo.markNotInterested(a);
+    expect(await repo.recentlyPlayed(), [b]);
+    expect(await repo.notInterested(), [a]);
+
+    await repo.undoNotInterested(undo);
+    expect(await repo.notInterested(), isEmpty);
+    expect(await repo.recentlyPlayed(), [b, a]);
+  });
 }

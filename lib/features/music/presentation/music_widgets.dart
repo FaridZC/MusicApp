@@ -360,6 +360,16 @@ Future<void> showTrackMenu(
                       .removeFromPlaylist(playlistId, track);
                 },
               ),
+            SheetAction(
+              index: i++,
+              icon: Icons.not_interested_rounded,
+              label: 'No me interesa',
+              subtitle: 'No la usaremos para recomendarte',
+              onTap: () {
+                close();
+                ref.read(libraryActionsProvider).notInterested(track);
+              },
+            ),
           ],
         );
       },

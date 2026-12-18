@@ -348,12 +348,11 @@ void main() {
     expect(social.mutedChats, {'c-sis'});
   });
 
-  testWidgets('Ajustes > Cuenta > Notificaciones apaga un tipo de aviso', (
+  testWidgets('Ajustes > Tu cuenta > Notificaciones apaga un tipo de aviso', (
     tester,
   ) async {
     await start(tester, at: '/ajustes');
-    await tester.tap(find.text('Cuenta'));
-    await tester.pumpAndSettle();
+    expect(find.text('Tu perfil'), findsNothing); // muestra tu nombre
     await tester.tap(find.text('Notificaciones'));
     await tester.pumpAndSettle();
     await tester.tap(find.text('Me gusta'));

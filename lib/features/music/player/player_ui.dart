@@ -9,6 +9,8 @@ import 'package:material_ui/material_ui.dart';
 
 import '../../../shared/app_sheet.dart';
 import '../../../shared/glass.dart';
+import '../../../shared/layout.dart';
+import '../data/lyrics.dart';
 import '../data/artwork.dart';
 import '../data/download_repository.dart';
 import '../data/music_providers.dart';
@@ -157,19 +159,55 @@ class _PlayerHostState extends ConsumerState<PlayerHost>
           final w = box.maxWidth;
           final h = box.maxHeight;
           _dragSpace = max(h * 0.8, 300);
-          final panelW = min(w, _panelMaxWidth);
+          // iPad o tablet: barra lateral en vez de la de abajo, y el
+          // reproductor completo se reparte distinto.
+          final tablet = isTablet(context);
+          final landscape = tablet && w > h;
+          final panelW = tablet
+              ? (landscape ? w - padding.horizontal : min(w - 120, 640.0))
+              : min(w, _panelMaxWidth);
           final panelLeft = (w - panelW) / 2;
 
-          final miniBottom =
-              max(padding.bottom, 12.0) +
-              (widget.hasNavBar ? _navBarHeight + 8 : 0);
-          final miniLeft = 16.0 + (w > 700 ? (w - 700) / 2 : 0);
+          final double miniBottom;
+          final double miniLeft;
+          final double miniRight;
+          if (tablet) {
+            // Cápsula centrada en el contenido (a la derecha de la barra
+            // lateral), no de lado a lado.
+            final sidebar = widget.hasNavBar ? tabletSidebarWidth(w) : 0.0;
+            final room = w - sidebar;
+            final miniW = min(tabletMiniWidth, room - 32);
+            miniBottom = max(padding.bottom, 16.0);
+            miniLeft = sidebar + (room - miniW) / 2;
+            miniRight = w - miniLeft - miniW;
+          } else {
+            miniBottom =
+                max(padding.bottom, 12.0) +
+                (widget.hasNavBar ? _navBarHeight + 8 : 0);
+            miniLeft = 16.0 + (w > 700 ? (w - 700) / 2 : 0);
+            miniRight = miniLeft;
+          }
 
           // Portada (o video) en la pantalla completa: se achica si la
           // pantalla es baja.
           final freeH = h - padding.vertical - _fullPlayerChrome;
           final Rect full;
-          if (video) {
+          double? sideArtWidth;
+          if (landscape) {
+            // Tablet acostada: portada grande a la izquierda.
+            final side = min(
+              h - padding.vertical - 56 - 16 - 110,
+              (w - padding.horizontal) * 0.46,
+            ).clamp(200.0, 640.0);
+            final vh = video ? side * 9 / 16 : side;
+            full = Rect.fromLTWH(
+              padding.left + 48,
+              padding.top + 56 + 16 + (side - vh) / 2,
+              side,
+              vh,
+            );
+            sideArtWidth = side + 48 + 24;
+          } else if (video) {
             final vw = max(160.0, min(panelW - 48, freeH * 16 / 9));
             full = Rect.fromLTWH(
               panelLeft + (panelW - vw) / 2,
@@ -179,9 +217,9 @@ class _PlayerHostState extends ConsumerState<PlayerHost>
             );
           } else {
             final side = min(
-              panelW - _artMargin * 2,
+              tablet ? panelW : panelW - _artMargin * 2,
               freeH,
-            ).clamp(140.0, 560.0);
+            ).clamp(140.0, tablet ? 640.0 : 560.0);
             full = Rect.fromLTWH(
               panelLeft + (panelW - side) / 2,
               padding.top + 56 + 16,
@@ -228,7 +266,7 @@ class _PlayerHostState extends ConsumerState<PlayerHost>
                     final drop = _drop.value;
                     return Positioned(
                       left: miniLeft,
-                      right: miniLeft,
+                      right: miniRight,
                       bottom: miniBottom - drop * _dropDistance,
                       height: _miniHeight,
                       child: IgnorePointer(
@@ -281,9 +319,10 @@ class _PlayerHostState extends ConsumerState<PlayerHost>
                       onVerticalDragUpdate: _dragUpdate,
                       onVerticalDragEnd: _dragEnd,
                       child: FullPlayer(
-                        artHeight: full.height,
+                        artHeight: landscape ? full.width : full.height,
                         panelWidth: panelW,
                         reveal: _open,
+                        sideArtWidth: sideArtWidth,
                       ),
                     ),
                   ),
@@ -295,13 +334,18 @@ class _PlayerHostState extends ConsumerState<PlayerHost>
                     // Abierto del todo: la portada es un carrusel con la cola
                     // (se desliza a los lados para cambiar de canción).
                     final carousel =
-                        !video && _open.value > 0.995 && _drop.value == 0;
+                        !video &&
+                        !landscape &&
+                        _open.value > 0.995 &&
+                        _drop.value == 0;
                     final t = Curves.easeInOut.transform(_open.value);
                     final r = carousel
                         ? Rect.fromLTWH(
-                            panelLeft,
+                            // En la tablet de pie, de lado a lado: asoman
+                            // las portadas vecinas.
+                            tablet ? 0 : panelLeft,
                             full.top,
-                            panelW,
+                            tablet ? w : panelW,
                             full.height,
                           )
                         : Rect.lerp(
@@ -320,7 +364,10 @@ class _PlayerHostState extends ConsumerState<PlayerHost>
                         child: IgnorePointer(
                           ignoring: !carousel,
                           child: carousel
-                              ? _ArtCarousel(side: full.width, width: panelW)
+                              ? _ArtCarousel(
+                                  side: full.width,
+                                  width: tablet ? w : panelW,
+                                )
                               : _HideWithMini(
                                   hidden: widget.hideMini && _open.value == 0,
                                   child: Opacity(
@@ -714,11 +761,16 @@ class FullPlayer extends ConsumerWidget {
     required this.artHeight,
     required this.panelWidth,
     this.reveal = kAlwaysCompleteAnimation,
+    this.sideArtWidth,
   });
 
   /// Alto de la portada (o video), que se dibuja encima.
   final double artHeight;
   final double panelWidth;
+
+  /// iPad o tablet acostada: ancho de la columna izquierda de la portada.
+  /// null = una sola columna (celular y tablet de pie).
+  final double? sideArtWidth;
 
   /// Avance de la apertura (0 a 1): título, barra y botones aparecen uno
   /// tras otro.
@@ -741,8 +793,10 @@ class FullPlayer extends ConsumerWidget {
     final canDownload = ref.watch(downloadsSupportedProvider);
     final progress = downloads.progressOf(track);
     final remaining = s.duration - s.position;
-    // Color de acento: el de la portada (aclarado), no el del tema.
-    final accent = tint == null
+    final glass = GlassTheme.of(context).enabled;
+    // Color de acento: en Cristal, el de la portada (aclarado); en Clásico,
+    // el del tema, como siempre.
+    final accent = tint == null || !glass
         ? scheme.primary
         : Color.lerp(
             tint,
@@ -757,21 +811,341 @@ class FullPlayer extends ConsumerWidget {
 
     final glassTheme = GlassTheme.of(context);
 
-    // Fila de botones de abajo, en una cápsula de vidrio.
-    Widget extras(Widget row) => Padding(
-      padding: const EdgeInsets.symmetric(horizontal: 24),
-      child: GlassSurface(
-        borderRadius: BorderRadius.circular(30),
-        opacity: 0.14,
-        shadow: false,
-        always: true,
-        neutral: true,
-        child: Padding(
-          padding: const EdgeInsets.symmetric(vertical: 2),
-          child: row,
-        ),
+    // Fila de botones de abajo: en Cristal, en una cápsula de vidrio.
+    Widget extras(Widget row) => !glass
+        ? row
+        : Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 24),
+            child: GlassSurface(
+              borderRadius: BorderRadius.circular(30),
+              opacity: 0.14,
+              shadow: false,
+              always: true,
+              neutral: true,
+              child: Padding(
+                padding: const EdgeInsets.symmetric(vertical: 2),
+                child: row,
+              ),
+            ),
+          );
+
+    final header = SizedBox(
+      height: 56,
+      child: Row(
+        children: [
+          const SizedBox(width: 6),
+          _PlayerButton(
+            tooltip: 'Cerrar',
+            size: 44,
+            iconSize: 30,
+            icon: const Icon(Icons.keyboard_arrow_down_rounded),
+            onPressed: player.collapse,
+          ),
+          const Expanded(
+            child: Text(
+              'REPRODUCIENDO',
+              textAlign: TextAlign.center,
+              style: TextStyle(letterSpacing: 2, fontSize: 13),
+            ),
+          ),
+          _PlayerButton(
+            tooltip: 'Opciones',
+            size: 44,
+            icon: const Icon(Icons.more_vert),
+            onPressed: () => showTrackMenu(context, ref, track),
+          ),
+          const SizedBox(width: 6),
+        ],
       ),
     );
+    final controls = Column(
+      mainAxisAlignment: MainAxisAlignment.spaceEvenly,
+      children: [
+        reveal(
+          0.35,
+          Padding(
+            padding: const EdgeInsets.fromLTRB(24, 8, 12, 0),
+            child: Row(
+              children: [
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(
+                        track.title,
+                        maxLines: 2,
+                        overflow: TextOverflow.ellipsis,
+                        style: text.headlineSmall?.copyWith(
+                          fontWeight: FontWeight.w800,
+                        ),
+                      ),
+                      const SizedBox(height: 2),
+                      Text(
+                        track.artist,
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: text.titleMedium?.copyWith(
+                          color: scheme.onSurfaceVariant,
+                        ),
+                      ),
+                      ValueListenableBuilder(
+                        valueListenable: engine.problem,
+                        builder: (context, problem, _) => problem == null
+                            ? const SizedBox.shrink()
+                            : Padding(
+                                padding: const EdgeInsets.only(top: 6),
+                                child: GestureDetector(
+                                  onTap: () => _showProblem(context, problem),
+                                  child: Text(
+                                    '(Toca para ver todo) $problem',
+                                    maxLines: 3,
+                                    overflow: TextOverflow.ellipsis,
+                                    style: TextStyle(
+                                      color: scheme.error,
+                                      fontSize: 12,
+                                    ),
+                                  ),
+                                ),
+                              ),
+                      ),
+                    ],
+                  ),
+                ),
+                IconButton(
+                  tooltip: fav ? 'Quitar de Favoritos' : 'Agregar a Favoritos',
+                  iconSize: 30,
+                  icon: AnimatedSwitcher(
+                    duration: const Duration(milliseconds: 250),
+                    transitionBuilder: (c, a) =>
+                        ScaleTransition(scale: a, child: c),
+                    child: Icon(
+                      fav ? Icons.favorite : Icons.favorite_border,
+                      key: ValueKey(fav),
+                      color: fav ? accent : null,
+                    ),
+                  ),
+                  onPressed: () =>
+                      ref.read(libraryActionsProvider).toggleFavorite(track),
+                ),
+              ],
+            ),
+          ),
+        ),
+        reveal(
+          0.45,
+          Column(
+            children: [
+              Padding(
+                padding: const EdgeInsets.fromLTRB(24, 8, 24, 8),
+                child: _ProgressBar(
+                  value: s.position.inMilliseconds.clamp(0, maxMs).toDouble(),
+                  max: maxMs,
+                  onSeek: (v) => player.seek(Duration(milliseconds: v.round())),
+                ),
+              ),
+              Padding(
+                padding: const EdgeInsets.symmetric(horizontal: 24),
+                child: Row(
+                  mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                  children: [
+                    Text(formatDuration(s.position)),
+                    Text(
+                      '-${formatDuration(remaining.isNegative ? Duration.zero : remaining)}',
+                    ),
+                  ],
+                ),
+              ),
+            ],
+          ),
+        ),
+        reveal(
+          0.55,
+          Row(
+            mainAxisAlignment: MainAxisAlignment.spaceEvenly,
+            children: [
+              _PlayerButton(
+                tooltip: 'Aleatorio',
+                size: 44,
+                active: s.shuffle,
+                icon: Icon(
+                  Icons.shuffle_rounded,
+                  color: s.shuffle ? accent : null,
+                ),
+                onPressed: player.toggleShuffle,
+              ),
+              _PlayerButton(
+                tooltip: 'Anterior',
+                size: 56,
+                iconSize: 36,
+                icon: const Icon(Icons.skip_previous_rounded),
+                onPressed: player.previous,
+              ),
+              _PlayButton(
+                glow: accent,
+                tooltip: s.isPlaying ? 'Pausar' : 'Reproducir',
+                iconSize: 44,
+                padding: const EdgeInsets.all(16),
+                icon: s.isBuffering
+                    ? SizedBox.square(
+                        dimension: 44,
+                        child: Padding(
+                          padding: const EdgeInsets.all(8),
+                          child: CircularProgressIndicator(
+                            strokeWidth: 3,
+                            color: glass ? scheme.onSurface : scheme.onPrimary,
+                          ),
+                        ),
+                      )
+                    : AnimatedSwitcher(
+                        duration: const Duration(milliseconds: 200),
+                        transitionBuilder: (c, a) =>
+                            ScaleTransition(scale: a, child: c),
+                        child: Icon(
+                          s.isPlaying
+                              ? Icons.pause_rounded
+                              : Icons.play_arrow_rounded,
+                          key: ValueKey(s.isPlaying),
+                        ),
+                      ),
+                onPressed: player.togglePlay,
+              ),
+              _PlayerButton(
+                tooltip: 'Siguiente',
+                size: 56,
+                iconSize: 36,
+                icon: const Icon(Icons.skip_next_rounded),
+                onPressed: player.next,
+              ),
+              _PlayerButton(
+                size: 44,
+                active: s.repeat != LoopMode.off,
+                tooltip: switch (s.repeat) {
+                  LoopMode.off => 'Repetir',
+                  LoopMode.all => 'Repetir todo',
+                  LoopMode.one => 'Repetir una',
+                },
+                icon: Icon(
+                  s.repeat == LoopMode.one
+                      ? Icons.repeat_one_rounded
+                      : Icons.repeat_rounded,
+                  color: s.repeat == LoopMode.off ? null : accent,
+                ),
+                onPressed: player.cycleRepeat,
+              ),
+            ],
+          ),
+        ),
+        reveal(
+          0.65,
+          Padding(
+            padding: const EdgeInsets.only(bottom: 8),
+            child: extras(
+              Row(
+                mainAxisAlignment: MainAxisAlignment.spaceEvenly,
+                children: [
+                  IconButton(
+                    tooltip: 'Agregar a una lista',
+                    icon: const Icon(Icons.playlist_add_rounded),
+                    onPressed: () => showAddToPlaylist(context, ref, track),
+                  ),
+                  if (canDownload)
+                    _DownloadButton(
+                      downloaded: downloads.has(track),
+                      progress: progress,
+                      onPressed: () {
+                        final d = ref.read(downloadsProvider.notifier);
+                        downloads.has(track)
+                            ? d.remove(track)
+                            : d.download(track);
+                      },
+                    ),
+                  IconButton(
+                    tooltip: 'Temporizador de sueño',
+                    icon: Icon(
+                      s.hasSleepTimer ? Icons.bedtime : Icons.bedtime_outlined,
+                      color: s.hasSleepTimer ? accent : null,
+                    ),
+                    onPressed: () => showSleepTimer(context),
+                  ),
+                  IconButton(
+                    tooltip: 'Letra',
+                    icon: const Icon(Icons.lyrics_outlined),
+                    onPressed: () => showLyrics(context),
+                  ),
+                  IconButton(
+                    tooltip: 'A continuación',
+                    icon: const Icon(Icons.queue_music_rounded),
+                    onPressed: () => showQueue(context),
+                  ),
+                ],
+              ),
+            ),
+          ),
+        ),
+      ],
+    );
+    final side = sideArtWidth;
+    final Widget body = side == null
+        ? Center(
+            child: SizedBox(
+              width: panelWidth,
+              child: Column(
+                children: [
+                  header,
+                  // Espacio donde se dibuja la portada (o el video).
+                  SizedBox(height: 16 + artHeight),
+                  // Lo demás se reparte el espacio que queda, sin apretarse.
+                  Expanded(child: controls),
+                ],
+              ),
+            ),
+          )
+        // iPad o tablet acostada: portada a la izquierda (se dibuja encima)
+        // con lo que sigue debajo; título, botones y letra a la derecha.
+        : Column(
+            children: [
+              header,
+              Expanded(
+                child: Row(
+                  children: [
+                    SizedBox(
+                      width: side,
+                      child: Padding(
+                        padding: EdgeInsets.fromLTRB(
+                          48,
+                          16 + artHeight + 20,
+                          0,
+                          16,
+                        ),
+                        child: reveal(0.5, const _UpNextStrip()),
+                      ),
+                    ),
+                    Expanded(
+                      child: Center(
+                        child: ConstrainedBox(
+                          constraints: const BoxConstraints(maxWidth: 560),
+                          child: Padding(
+                            padding: const EdgeInsets.fromLTRB(8, 0, 32, 24),
+                            child: Column(
+                              mainAxisSize: MainAxisSize.min,
+                              children: [
+                                SizedBox(
+                                  height: artHeight * 0.8,
+                                  child: controls,
+                                ),
+                                const SizedBox(height: 16),
+                                reveal(0.6, const _LyricsPeek()),
+                              ],
+                            ),
+                          ),
+                        ),
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+            ],
+          );
 
     return Material(
       child: TweenAnimationBuilder<Color?>(
@@ -802,314 +1176,7 @@ class FullPlayer extends ConsumerWidget {
                 ),
                 child: child,
               ),
-        child: SafeArea(
-          child: Center(
-            child: SizedBox(
-              width: panelWidth,
-              child: Column(
-                children: [
-                  SizedBox(
-                    height: 56,
-                    child: Row(
-                      children: [
-                        const SizedBox(width: 6),
-                        _PlayerButton(
-                          tooltip: 'Cerrar',
-                          size: 44,
-                          iconSize: 30,
-                          icon: const Icon(Icons.keyboard_arrow_down_rounded),
-                          onPressed: player.collapse,
-                        ),
-                        const Expanded(
-                          child: Text(
-                            'REPRODUCIENDO',
-                            textAlign: TextAlign.center,
-                            style: TextStyle(letterSpacing: 2, fontSize: 13),
-                          ),
-                        ),
-                        _PlayerButton(
-                          tooltip: 'Opciones',
-                          size: 44,
-                          icon: const Icon(Icons.more_vert),
-                          onPressed: () => showTrackMenu(context, ref, track),
-                        ),
-                        const SizedBox(width: 6),
-                      ],
-                    ),
-                  ),
-                  // Espacio donde se dibuja la portada (o el video).
-                  SizedBox(height: 16 + artHeight),
-                  // Lo demás se reparte el espacio que queda, sin apretarse.
-                  Expanded(
-                    child: Column(
-                      mainAxisAlignment: MainAxisAlignment.spaceEvenly,
-                      children: [
-                        reveal(
-                          0.35,
-                          Padding(
-                            padding: const EdgeInsets.fromLTRB(24, 8, 12, 0),
-                            child: Row(
-                              children: [
-                                Expanded(
-                                  child: Column(
-                                    crossAxisAlignment:
-                                        CrossAxisAlignment.start,
-                                    children: [
-                                      Text(
-                                        track.title,
-                                        maxLines: 2,
-                                        overflow: TextOverflow.ellipsis,
-                                        style: text.headlineSmall?.copyWith(
-                                          fontWeight: FontWeight.w800,
-                                        ),
-                                      ),
-                                      const SizedBox(height: 2),
-                                      Text(
-                                        track.artist,
-                                        maxLines: 1,
-                                        overflow: TextOverflow.ellipsis,
-                                        style: text.titleMedium?.copyWith(
-                                          color: scheme.onSurfaceVariant,
-                                        ),
-                                      ),
-                                      ValueListenableBuilder(
-                                        valueListenable: engine.problem,
-                                        builder: (context, problem, _) =>
-                                            problem == null
-                                            ? const SizedBox.shrink()
-                                            : Padding(
-                                                padding: const EdgeInsets.only(
-                                                  top: 6,
-                                                ),
-                                                child: GestureDetector(
-                                                  onTap: () => _showProblem(
-                                                    context,
-                                                    problem,
-                                                  ),
-                                                  child: Text(
-                                                    '(Toca para ver todo) $problem',
-                                                    maxLines: 3,
-                                                    overflow:
-                                                        TextOverflow.ellipsis,
-                                                    style: TextStyle(
-                                                      color: scheme.error,
-                                                      fontSize: 12,
-                                                    ),
-                                                  ),
-                                                ),
-                                              ),
-                                      ),
-                                    ],
-                                  ),
-                                ),
-                                IconButton(
-                                  tooltip: fav
-                                      ? 'Quitar de Favoritos'
-                                      : 'Agregar a Favoritos',
-                                  iconSize: 30,
-                                  icon: AnimatedSwitcher(
-                                    duration: const Duration(milliseconds: 250),
-                                    transitionBuilder: (c, a) =>
-                                        ScaleTransition(scale: a, child: c),
-                                    child: Icon(
-                                      fav
-                                          ? Icons.favorite
-                                          : Icons.favorite_border,
-                                      key: ValueKey(fav),
-                                      color: fav ? accent : null,
-                                    ),
-                                  ),
-                                  onPressed: () => ref
-                                      .read(libraryActionsProvider)
-                                      .toggleFavorite(track),
-                                ),
-                              ],
-                            ),
-                          ),
-                        ),
-                        reveal(
-                          0.45,
-                          Column(
-                            children: [
-                              Padding(
-                                padding: const EdgeInsets.fromLTRB(
-                                  24,
-                                  8,
-                                  24,
-                                  8,
-                                ),
-                                child: _ProgressBar(
-                                  value: s.position.inMilliseconds
-                                      .clamp(0, maxMs)
-                                      .toDouble(),
-                                  max: maxMs,
-                                  onSeek: (v) => player.seek(
-                                    Duration(milliseconds: v.round()),
-                                  ),
-                                ),
-                              ),
-                              Padding(
-                                padding: const EdgeInsets.symmetric(
-                                  horizontal: 24,
-                                ),
-                                child: Row(
-                                  mainAxisAlignment:
-                                      MainAxisAlignment.spaceBetween,
-                                  children: [
-                                    Text(formatDuration(s.position)),
-                                    Text(
-                                      '-${formatDuration(remaining.isNegative ? Duration.zero : remaining)}',
-                                    ),
-                                  ],
-                                ),
-                              ),
-                            ],
-                          ),
-                        ),
-                        reveal(
-                          0.55,
-                          Row(
-                            mainAxisAlignment: MainAxisAlignment.spaceEvenly,
-                            children: [
-                              _PlayerButton(
-                                tooltip: 'Aleatorio',
-                                size: 44,
-                                active: s.shuffle,
-                                icon: Icon(
-                                  Icons.shuffle_rounded,
-                                  color: s.shuffle ? accent : null,
-                                ),
-                                onPressed: player.toggleShuffle,
-                              ),
-                              _PlayerButton(
-                                tooltip: 'Anterior',
-                                size: 56,
-                                iconSize: 36,
-                                icon: const Icon(Icons.skip_previous_rounded),
-                                onPressed: player.previous,
-                              ),
-                              _PlayButton(
-                                glow: accent,
-                                tooltip: s.isPlaying ? 'Pausar' : 'Reproducir',
-                                iconSize: 44,
-                                padding: const EdgeInsets.all(16),
-                                icon: s.isBuffering
-                                    ? SizedBox.square(
-                                        dimension: 44,
-                                        child: Padding(
-                                          padding: const EdgeInsets.all(8),
-                                          child: CircularProgressIndicator(
-                                            strokeWidth: 3,
-                                            color: scheme.onSurface,
-                                          ),
-                                        ),
-                                      )
-                                    : AnimatedSwitcher(
-                                        duration: const Duration(
-                                          milliseconds: 200,
-                                        ),
-                                        transitionBuilder: (c, a) =>
-                                            ScaleTransition(scale: a, child: c),
-                                        child: Icon(
-                                          s.isPlaying
-                                              ? Icons.pause_rounded
-                                              : Icons.play_arrow_rounded,
-                                          key: ValueKey(s.isPlaying),
-                                        ),
-                                      ),
-                                onPressed: player.togglePlay,
-                              ),
-                              _PlayerButton(
-                                tooltip: 'Siguiente',
-                                size: 56,
-                                iconSize: 36,
-                                icon: const Icon(Icons.skip_next_rounded),
-                                onPressed: player.next,
-                              ),
-                              _PlayerButton(
-                                size: 44,
-                                active: s.repeat != LoopMode.off,
-                                tooltip: switch (s.repeat) {
-                                  LoopMode.off => 'Repetir',
-                                  LoopMode.all => 'Repetir todo',
-                                  LoopMode.one => 'Repetir una',
-                                },
-                                icon: Icon(
-                                  s.repeat == LoopMode.one
-                                      ? Icons.repeat_one_rounded
-                                      : Icons.repeat_rounded,
-                                  color: s.repeat == LoopMode.off
-                                      ? null
-                                      : accent,
-                                ),
-                                onPressed: player.cycleRepeat,
-                              ),
-                            ],
-                          ),
-                        ),
-                        reveal(
-                          0.65,
-                          Padding(
-                            padding: const EdgeInsets.only(bottom: 8),
-                            child: extras(
-                              Row(
-                                mainAxisAlignment:
-                                    MainAxisAlignment.spaceEvenly,
-                                children: [
-                                  IconButton(
-                                    tooltip: 'Agregar a una lista',
-                                    icon: const Icon(
-                                      Icons.playlist_add_rounded,
-                                    ),
-                                    onPressed: () =>
-                                        showAddToPlaylist(context, ref, track),
-                                  ),
-                                  if (canDownload)
-                                    _DownloadButton(
-                                      downloaded: downloads.has(track),
-                                      progress: progress,
-                                      onPressed: () {
-                                        final d = ref.read(
-                                          downloadsProvider.notifier,
-                                        );
-                                        downloads.has(track)
-                                            ? d.remove(track)
-                                            : d.download(track);
-                                      },
-                                    ),
-                                  IconButton(
-                                    tooltip: 'Temporizador de sueño',
-                                    icon: Icon(
-                                      s.hasSleepTimer
-                                          ? Icons.bedtime
-                                          : Icons.bedtime_outlined,
-                                      color: s.hasSleepTimer ? accent : null,
-                                    ),
-                                    onPressed: () => showSleepTimer(context),
-                                  ),
-                                  IconButton(
-                                    tooltip: 'Letra',
-                                    icon: const Icon(Icons.lyrics_outlined),
-                                    onPressed: () => showLyrics(context),
-                                  ),
-                                  IconButton(
-                                    tooltip: 'A continuación',
-                                    icon: const Icon(Icons.queue_music_rounded),
-                                    onPressed: () => showQueue(context),
-                                  ),
-                                ],
-                              ),
-                            ),
-                          ),
-                        ),
-                      ],
-                    ),
-                  ),
-                ],
-              ),
-            ),
-          ),
-        ),
+        child: SafeArea(child: body),
       ),
     );
   }
@@ -1219,6 +1286,16 @@ class _PlayButton extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    // En Clásico, el botón relleno del color del tema de siempre.
+    if (!GlassTheme.of(context).enabled) {
+      return IconButton.filled(
+        tooltip: tooltip,
+        iconSize: iconSize,
+        padding: padding,
+        icon: icon,
+        onPressed: onPressed,
+      );
+    }
     return Stack(
       alignment: Alignment.center,
       children: [
@@ -1245,8 +1322,9 @@ class _PlayButton extends StatelessWidget {
   }
 }
 
-/// Botón redondo del reproductor completo: vidrio claro y transparente
-/// (deja ver la portada difuminada), en Clásico y en Cristal.
+/// Botón redondo del reproductor completo: en Cristal, vidrio claro y
+/// transparente (deja ver la portada difuminada); en Clásico, un botón
+/// simple sin fondo.
 class _PlayerButton extends StatelessWidget {
   const _PlayerButton({
     required this.icon,
@@ -1273,6 +1351,14 @@ class _PlayerButton extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final scheme = Theme.of(context).colorScheme;
+    if (!GlassTheme.of(context).enabled) {
+      return IconButton(
+        tooltip: tooltip,
+        iconSize: iconSize,
+        icon: icon,
+        onPressed: onPressed,
+      );
+    }
     Widget button = PressScale(
       child: SizedBox.square(
         dimension: size,
@@ -1874,4 +1960,120 @@ void _showProblem(BuildContext context, String problem) {
       ],
     ),
   );
+}
+
+/// iPad acostado: las próximas canciones debajo de la portada. Tocar una la
+/// pone a sonar.
+class _UpNextStrip extends ConsumerWidget {
+  const _UpNextStrip();
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final s = ref.watch(playerProvider);
+    final next = s.upNext.take(6).toList();
+    if (next.isEmpty) return const SizedBox.shrink();
+    final scheme = Theme.of(context).colorScheme;
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        Text(
+          'A continuación',
+          style: TextStyle(
+            fontSize: 13,
+            fontWeight: FontWeight.w600,
+            color: scheme.onSurfaceVariant,
+          ),
+        ),
+        const SizedBox(height: 8),
+        SizedBox(
+          height: 60,
+          child: ListView.separated(
+            scrollDirection: Axis.horizontal,
+            itemCount: next.length,
+            separatorBuilder: (_, _) => const SizedBox(width: 10),
+            itemBuilder: (context, i) => Tooltip(
+              message: '${next[i].title} · ${next[i].artist}',
+              child: InkWell(
+                borderRadius: BorderRadius.circular(12),
+                onTap: () =>
+                    ref.read(playerProvider.notifier).jumpTo(s.index + 1 + i),
+                child: Artwork(
+                  ref.watch(trackArtworkProvider(next[i])),
+                  size: 60,
+                  radius: 12,
+                ),
+              ),
+            ),
+          ),
+        ),
+      ],
+    );
+  }
+}
+
+/// iPad acostado: la línea de la letra que suena, con la anterior y la
+/// siguiente atenuadas. Tocarla abre la letra completa.
+class _LyricsPeek extends ConsumerWidget {
+  const _LyricsPeek();
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final track = ref.watch(playerProvider.select((s) => s.current));
+    if (track == null) return const SizedBox.shrink();
+    final lyrics = ref.watch(lyricsProvider(track)).value;
+    if (lyrics == null || !lyrics.synced || lyrics.lines.isEmpty) {
+      return const SizedBox.shrink();
+    }
+    final position = ref.watch(playerProvider.select((s) => s.position));
+    final at = lyrics.lineAt(position);
+    final scheme = Theme.of(context).colorScheme;
+    String line(int i) =>
+        i >= 0 && i < lyrics.lines.length ? lyrics.lines[i].text : '';
+    final dim = TextStyle(
+      fontSize: 16,
+      color: scheme.onSurface.withValues(alpha: 0.45),
+    );
+    return GlassSurface(
+      borderRadius: BorderRadius.circular(22),
+      opacity: 0.14,
+      shadow: false,
+      always: true,
+      neutral: true,
+      child: Material(
+        type: MaterialType.transparency,
+        child: InkWell(
+          borderRadius: BorderRadius.circular(22),
+          onTap: () => showLyrics(context),
+          child: Padding(
+            padding: const EdgeInsets.fromLTRB(20, 14, 20, 14),
+            child: SizedBox(
+              width: double.infinity,
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text(line(at - 1), maxLines: 1, style: dim),
+                  const SizedBox(height: 4),
+                  AnimatedSwitcher(
+                    duration: const Duration(milliseconds: 250),
+                    child: Text(
+                      at < 0 ? '♪' : (line(at).isEmpty ? '♪' : line(at)),
+                      key: ValueKey(at),
+                      maxLines: 2,
+                      style: const TextStyle(
+                        fontSize: 21,
+                        fontWeight: FontWeight.w800,
+                      ),
+                    ),
+                  ),
+                  const SizedBox(height: 4),
+                  Text(line(at + 1), maxLines: 1, style: dim),
+                ],
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+  }
 }
