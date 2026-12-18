@@ -18,6 +18,7 @@ import 'download_repository.dart';
 import 'library_repository.dart';
 import 'music_source.dart';
 import 'newpipe_streams.dart';
+import 'youtube_music_client.dart';
 import 'youtube_direct_source.dart';
 import 'youtube_music_source.dart';
 
@@ -37,6 +38,8 @@ final musicSourceProvider = Provider<MusicSource>((ref) {
   final direct = YoutubeDirectSource(
     charts: AppConfig.hasYoutube ? api : null,
     newPipe: NewPipeStreams.supported ? NewPipeStreams() : null,
+    // iPhone y computadora: YouTube Music leído desde Dart.
+    catalog: NewPipeStreams.supported ? null : YoutubeMusicClient(),
   );
   ref.onDispose(direct.close);
   return direct;

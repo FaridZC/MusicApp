@@ -8,6 +8,7 @@ import '../../../core/config.dart';
 import 'artwork.dart';
 import 'music_source.dart';
 import 'newpipe_streams.dart';
+import 'youtube_music_client.dart';
 import 'youtube_music_source.dart';
 
 /// "Modo personal": lee YouTube directamente, como hace NewPipe, sin la
@@ -29,6 +30,7 @@ class YoutubeDirectSource implements MusicSource, ArtistCatalog, AlbumCatalog {
     yt.YoutubeExplode? client,
     this.charts,
     this.newPipe,
+    this.catalog,
     http.Client? httpClient,
   }) : _yt = client ?? yt.YoutubeExplode(),
        _http = httpClient ?? http.Client();
@@ -37,6 +39,14 @@ class YoutubeDirectSource implements MusicSource, ArtistCatalog, AlbumCatalog {
 
   /// Extractor de NewPipe (solo Android). Es la vía principal para el audio.
   final NewPipeStreams? newPipe;
+
+  /// Catálogo de YouTube Music cuando no hay NewPipe (iPhone, computadora):
+  /// [YoutubeMusicClient], escrito en Dart.
+  final MusicCatalog? catalog;
+
+  /// Búsqueda, radio, sugerencias y álbumes: NewPipe en Android; si no,
+  /// [catalog].
+  MusicCatalog? get _catalog => newPipe ?? catalog;
 
   final yt.YoutubeExplode _yt;
 
@@ -66,7 +76,7 @@ class YoutubeDirectSource implements MusicSource, ArtistCatalog, AlbumCatalog {
     final q = query.trim();
     if (q.isEmpty) return Future.value(const []);
     return _cached('search:$q:$limit', () async {
-      final np = newPipe;
+      final np = _catalog;
       if (np == null) return _search(q, limit);
       try {
         return (await np.musicSearch(q))
@@ -75,6 +85,8 @@ class YoutubeDirectSource implements MusicSource, ArtistCatalog, AlbumCatalog {
             .take(limit)
             .toList();
       } catch (e) {
+        // iPhone: si YouTube Music falla, se buscan videos de YouTube.
+        if (newPipe == null) return _search(q, limit);
         throw MusicSourceException(
           'No se pudo buscar en YouTube Music. Revisa tu conexión. ($e)',
         );
@@ -95,7 +107,7 @@ class YoutubeDirectSource implements MusicSource, ArtistCatalog, AlbumCatalog {
       }
       final country = _countryNames[region] ?? region;
       final q = 'top canciones $country ${DateTime.now().year}';
-      final np = newPipe;
+      final np = _catalog;
       if (np != null) {
         try {
           final songs = (await np.musicSearch(q)).map(_songTrack).nonNulls;
@@ -111,7 +123,7 @@ class YoutubeDirectSource implements MusicSource, ArtistCatalog, AlbumCatalog {
   @override
   Future<List<Track>> related(Track track, {int limit = 20}) {
     return _cached('related:${track.key}:$limit', () async {
-      final np = newPipe;
+      final np = _catalog;
       if (np != null) {
         try {
           final radio = (await np.radio(track.sourceId))
@@ -148,10 +160,16 @@ class YoutubeDirectSource implements MusicSource, ArtistCatalog, AlbumCatalog {
   Future<List<String>> suggestions(String query) async {
     final q = query.trim();
     if (q.isEmpty) return const [];
-    final np = newPipe;
-    final list = np != null
-        ? await np.suggestions(q)
-        : await _yt.search.getQuerySuggestions(q);
+    final np = _catalog;
+    List<String> list;
+    try {
+      list = np != null
+          ? await np.suggestions(q)
+          : await _yt.search.getQuerySuggestions(q);
+    } catch (_) {
+      if (np == null || newPipe != null) rethrow;
+      list = await _yt.search.getQuerySuggestions(q);
+    }
     return list.take(8).toList();
   }
 
@@ -163,7 +181,7 @@ class YoutubeDirectSource implements MusicSource, ArtistCatalog, AlbumCatalog {
     if (hit != null && DateTime.now().difference(hit.$1) < _cacheTtl) {
       return hit.$2;
     }
-    final np = newPipe;
+    final np = _catalog;
     if (np != null) {
       try {
         final found = [
@@ -211,7 +229,7 @@ class YoutubeDirectSource implements MusicSource, ArtistCatalog, AlbumCatalog {
     int limit = 40,
   }) {
     return _cached('artist:$artistId:$limit', () async {
-      final np = newPipe;
+      final np = _catalog;
       if (np != null && name != null && name.isNotEmpty) {
         try {
           final songs = (await np.musicSearch(name)).map(_songTrack).nonNulls;
@@ -278,10 +296,10 @@ class YoutubeDirectSource implements MusicSource, ArtistCatalog, AlbumCatalog {
     ].where((a) => a.name.isNotEmpty).toList();
   }
 
-  // ───────── Álbumes (solo Android, con NewPipe) ─────────
+  // ───────── Álbumes (NewPipe en Android, YouTube Music en Dart en iPhone) ─────────
 
   @override
-  bool get supportsAlbums => newPipe != null;
+  bool get supportsAlbums => _catalog != null;
 
   final _albumCache = <String, (DateTime, List<Album>)>{};
 
@@ -300,7 +318,7 @@ class YoutubeDirectSource implements MusicSource, ArtistCatalog, AlbumCatalog {
 
   @override
   Future<List<Album>> searchAlbums(String query, {int limit = 8}) async {
-    final np = newPipe;
+    final np = _catalog;
     final q = query.trim();
     if (np == null || q.isEmpty) return const [];
     final list = await _albums(
@@ -312,14 +330,14 @@ class YoutubeDirectSource implements MusicSource, ArtistCatalog, AlbumCatalog {
 
   @override
   Future<List<Album>> artistAlbums(String artistId) async {
-    final np = newPipe;
+    final np = _catalog;
     if (np == null || !artistId.startsWith('UC')) return const [];
     return _albums('artist:$artistId', () => np.artistAlbums(artistId));
   }
 
   @override
   Future<List<Track>> albumTracks(Album album) {
-    final np = newPipe;
+    final np = _catalog;
     if (np == null) return Future.value(const []);
     return _cached('album:${album.id}', () async {
       return [
@@ -341,7 +359,7 @@ class YoutubeDirectSource implements MusicSource, ArtistCatalog, AlbumCatalog {
 
   @override
   Future<Album?> albumOf(Track track) async {
-    if (newPipe == null) return null;
+    if (_catalog == null) return null;
     // 1) Deezer dice cómo se llama el álbum de la canción.
     String? name;
     try {

@@ -214,6 +214,7 @@ class _StorageBody extends ConsumerWidget {
               '${downloads.length} ${downloads.length == 1 ? 'canción' : 'canciones'} · '
               '${formatBytes(usage.downloads)}',
           actionLabel: downloads.isEmpty ? null : 'Borrar todas',
+          collapsible: true,
           onAction: () async {
             final ok = await _confirm(
               context,
@@ -257,6 +258,7 @@ class _StorageBody extends ConsumerWidget {
                 ? 'Nada guardado'
                 : formatBytes(usage.karaoke),
             actionLabel: usage.karaoke == 0 ? null : 'Borrar todo',
+            collapsible: true,
             onAction: () async {
               final ok = await _confirm(
                 context,
@@ -381,7 +383,10 @@ class _UsageBar extends StatelessWidget {
   }
 }
 
-class _Section extends StatelessWidget {
+/// Tarjeta de una parte del almacenamiento. Con [collapsible], la lista
+/// empieza cerrada y se abre tocando el título (así, con muchas canciones,
+/// no hay que bajar tanto para llegar a lo demás).
+class _Section extends StatefulWidget {
   const _Section({
     required this.icon,
     required this.title,
@@ -389,6 +394,7 @@ class _Section extends StatelessWidget {
     required this.children,
     this.actionLabel,
     this.onAction,
+    this.collapsible = false,
   });
 
   final IconData icon;
@@ -397,10 +403,20 @@ class _Section extends StatelessWidget {
   final List<Widget> children;
   final String? actionLabel;
   final VoidCallback? onAction;
+  final bool collapsible;
+
+  @override
+  State<_Section> createState() => _SectionState();
+}
+
+class _SectionState extends State<_Section> {
+  bool _open = false;
 
   @override
   Widget build(BuildContext context) {
     final scheme = Theme.of(context).colorScheme;
+    final canToggle = widget.collapsible && widget.children.isNotEmpty;
+    final showChildren = !widget.collapsible || _open;
     return Card(
       margin: const EdgeInsets.only(bottom: 14),
       child: Padding(
@@ -409,23 +425,47 @@ class _Section extends StatelessWidget {
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
             ListTile(
-              leading: Icon(icon, color: scheme.primary),
+              onTap: canToggle ? () => setState(() => _open = !_open) : null,
+              leading: Icon(widget.icon, color: scheme.primary),
               title: Text(
-                title,
+                widget.title,
                 style: const TextStyle(fontWeight: FontWeight.w600),
               ),
-              subtitle: Text(subtitle),
-              trailing: actionLabel == null
-                  ? null
-                  : TextButton(
+              subtitle: Text(widget.subtitle),
+              trailing: Row(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  if (widget.actionLabel != null)
+                    TextButton(
                       style: TextButton.styleFrom(
                         foregroundColor: scheme.error,
                       ),
-                      onPressed: onAction,
-                      child: Text(actionLabel!),
+                      onPressed: widget.onAction,
+                      child: Text(widget.actionLabel!),
                     ),
+                  if (canToggle)
+                    AnimatedRotation(
+                      turns: _open ? 0.5 : 0,
+                      duration: const Duration(milliseconds: 200),
+                      child: Icon(
+                        Icons.expand_more_rounded,
+                        semanticLabel: _open ? 'Cerrar lista' : 'Ver lista',
+                      ),
+                    ),
+                ],
+              ),
             ),
-            ...children,
+            AnimatedSize(
+              duration: const Duration(milliseconds: 220),
+              curve: Curves.easeOutCubic,
+              alignment: Alignment.topCenter,
+              child: showChildren
+                  ? Column(
+                      crossAxisAlignment: CrossAxisAlignment.stretch,
+                      children: widget.children,
+                    )
+                  : const SizedBox(width: double.infinity),
+            ),
           ],
         ),
       ),

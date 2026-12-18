@@ -1,6 +1,8 @@
 import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
 
+import 'youtube_music_client.dart';
+
 /// Un enlace de audio o video listo para reproducir, con las cabeceras
 /// HTTP que YouTube exige para ese enlace.
 class MediaLink {
@@ -32,7 +34,7 @@ class StreamSet {
 /// Enlaces de YouTube obtenidos con **NewPipe Extractor**, la librería de la
 /// app NewPipe (código nativo de Android, ver `NewPipeBridge.kt`).
 /// Se actualiza a menudo cuando YouTube cambia algo.
-class NewPipeStreams {
+class NewPipeStreams implements MusicCatalog {
   NewPipeStreams({MethodChannel? channel})
     : _channel = channel ?? const MethodChannel('musicapp/newpipe');
 
@@ -77,6 +79,7 @@ class NewPipeStreams {
   /// `music_albums` (álbumes: `type` 'album', `title`, `artist`, `count`).
   /// Cada resultado trae `type` ('song' o 'artist'), `id`, `thumb` y, según
   /// el tipo, `title`, `artist`, `duration` (segundos) o `name`.
+  @override
   Future<List<Map<String, dynamic>>> musicSearch(
     String query, {
     String filter = 'music_songs',
@@ -89,6 +92,7 @@ class NewPipeStreams {
   }
 
   /// Sugerencias de búsqueda de YouTube para lo que se va escribiendo.
+  @override
   Future<List<String>> suggestions(String query) async {
     final raw = await _channel.invokeListMethod<String>('suggestions', {
       'query': query,
@@ -97,12 +101,14 @@ class NewPipeStreams {
   }
 
   /// "Radio" de YouTube Music: canciones parecidas a [videoId].
+  @override
   Future<List<Map<String, dynamic>>> radio(String videoId) async {
     final raw = await _channel.invokeListMethod<Map>('radio', {'id': videoId});
     return [for (final m in raw ?? const <Map>[]) m.cast<String, dynamic>()];
   }
 
   /// Canciones de un álbum ([albumId] = id de la lista "OLAK5uy_…").
+  @override
   Future<List<Map<String, dynamic>>> albumTracks(String albumId) async {
     final raw = await _channel.invokeListMethod<Map>('albumTracks', {
       'id': albumId,
@@ -111,6 +117,7 @@ class NewPipeStreams {
   }
 
   /// Álbumes, EP y sencillos de un artista (canal "UC…").
+  @override
   Future<List<Map<String, dynamic>>> artistAlbums(String channelId) async {
     final raw = await _channel.invokeListMethod<Map>('artistAlbums', {
       'id': channelId,
