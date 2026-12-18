@@ -58,11 +58,21 @@ class GlassSurface extends StatelessWidget {
     this.opacity = 0.55,
     this.sigma = 22,
     this.shadow = true,
+    this.always = false,
+    this.neutral = false,
   });
 
   final Widget child;
   final BorderRadius borderRadius;
   final bool circle;
+
+  /// Vidrio aunque el estilo sea Clásico (p. ej. en el reproductor). Con
+  /// "Reducir transparencia" sigue siendo sólido.
+  final bool always;
+
+  /// Tinte neutro (negro o blanco translúcido) en vez del color del tema:
+  /// deja ver más lo de atrás (la portada en el reproductor).
+  final bool neutral;
 
   /// Cuánto tapa el tinte (0 = vidrio transparente, 1 = sólido).
   final double opacity;
@@ -74,9 +84,14 @@ class GlassSurface extends StatelessWidget {
     final glass = GlassTheme.of(context);
     final scheme = Theme.of(context).colorScheme;
     final dark = Theme.of(context).brightness == Brightness.dark;
-    final solid = !glass.blur;
+    final solid = always ? glass.reduceTransparency : !glass.blur;
     // En Negro puro el vidrio es negro translúcido (sigue el borde y el reflejo).
-    final base = glass.pureBlack ? Colors.black : scheme.surfaceContainer;
+    final clear = neutral && !solid;
+    final base = glass.pureBlack || (clear && dark)
+        ? Colors.black
+        : clear
+        ? Colors.white
+        : scheme.surfaceContainer;
     final tint = solid
         ? Color.alphaBlend(scheme.primary.withValues(alpha: 0.06), base)
         : base.withValues(alpha: opacity);

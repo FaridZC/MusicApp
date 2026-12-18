@@ -1,6 +1,7 @@
 // ignore_for_file: experimental_member_use
 
 import 'dart:async';
+import 'dart:io';
 
 import 'package:flutter/foundation.dart';
 import 'package:http/http.dart' as http;
@@ -158,4 +159,59 @@ AudioSource youtubeAudioSource(
     headers: headers,
     postRequests: postRequests,
   );
+}
+
+/// Baja el audio completo de [url] a [file], por pedazos de [chunk] bytes
+/// (como las descargas). Devuelve los bytes guardados.
+Future<int> fetchYoutubeAudio(
+  http.Client client,
+  Uri url,
+  File file, {
+  Map<String, String>? headers,
+  bool post = false,
+  int chunk = 1024 * 1024,
+  void Function(double)? progress,
+}) async {
+  final sink = file.openWrite();
+  var start = 0;
+  var requestNumber = 0;
+  int? total;
+  try {
+    while (total == null || start < total) {
+      final req = youtubeRangeRequest(
+        url,
+        from: start,
+        to: start + chunk - 1,
+        headers: headers,
+        post: post,
+        requestNumber: requestNumber++,
+      );
+      final res = await client.send(req).timeout(const Duration(seconds: 30));
+      if (res.statusCode != 206 && res.statusCode != 200) {
+        await res.stream.drain<void>();
+        throw Exception('HTTP ${res.statusCode}');
+      }
+      total ??= _totalLength(res) ?? 0;
+      var got = 0;
+      await for (final part in res.stream) {
+        sink.add(part);
+        got += part.length;
+      }
+      start += got;
+      if (res.statusCode == 200 || got == 0) break; // vino todo junto
+      if (total > 0) progress?.call(start / total);
+    }
+  } finally {
+    await sink.close();
+  }
+  if (start == 0) throw Exception('archivo vacío');
+  return start;
+}
+
+int? _totalLength(http.StreamedResponse res) {
+  final range = res.headers['content-range']; // bytes 0-1023/123456
+  if (range != null && range.contains('/')) {
+    return int.tryParse(range.split('/').last);
+  }
+  return res.contentLength;
 }

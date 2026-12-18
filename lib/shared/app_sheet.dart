@@ -1,6 +1,12 @@
+import 'dart:ui' show ImageFilter;
+
 import 'package:material_ui/material_ui.dart';
 
 import 'glass.dart';
+
+/// true mientras el reproductor está abierto a pantalla completa: las
+/// ventanas que se abren ahí son de vidrio y desenfocan lo de atrás.
+final frostedSheets = ValueNotifier<bool>(false);
 
 /// Muestra una "hoja" como ventana flotante centrada en la pantalla, por
 /// encima de todo (barra inferior, mini reproductor y botones de Android),
@@ -14,19 +20,24 @@ Future<T?> showAppSheet<T>({
   bool scrollable = true,
   double height = 0.75,
 }) {
+  final frosted = frostedSheets.value;
+  final reduce = GlassTheme.of(context).reduceTransparency;
   return showGeneralDialog<T>(
     context: context,
     // El navegador raíz queda encima de la barra inferior y del reproductor.
     useRootNavigator: true,
     barrierDismissible: true,
     barrierLabel: 'Cerrar',
-    barrierColor: GlassTheme.of(context).enabled
+    barrierColor: frosted
+        ? Colors.black12
+        : GlassTheme.of(context).enabled
         ? Colors.black26
         : Colors.black54,
     transitionDuration: const Duration(milliseconds: 320),
     pageBuilder: (sheet, _, _) => _SheetFrame(
       scrollable: scrollable,
       height: height,
+      frosted: frosted,
       child: Builder(builder: builder),
     ),
     transitionBuilder: (context, animation, _, child) {
@@ -35,12 +46,33 @@ Future<T?> showAppSheet<T>({
         curve: Curves.easeOutBack,
         reverseCurve: Curves.easeInCubic,
       );
-      return FadeTransition(
+      final sheet = FadeTransition(
         opacity: CurvedAnimation(parent: animation, curve: Curves.easeOut),
         child: ScaleTransition(
           scale: Tween<double>(begin: 0.88, end: 1).animate(scale),
           child: child,
         ),
+      );
+      if (!frosted || reduce) return sheet;
+      // Lo de atrás se desenfoca un poco (crece con la apertura).
+      return Stack(
+        children: [
+          Positioned.fill(
+            child: IgnorePointer(
+              child: AnimatedBuilder(
+                animation: animation,
+                builder: (context, _) {
+                  final s = 6 * animation.value;
+                  return BackdropFilter(
+                    filter: ImageFilter.blur(sigmaX: s, sigmaY: s),
+                    child: const SizedBox.expand(),
+                  );
+                },
+              ),
+            ),
+          ),
+          sheet,
+        ],
       );
     },
   );
@@ -51,10 +83,12 @@ class _SheetFrame extends StatelessWidget {
     required this.child,
     required this.scrollable,
     required this.height,
+    this.frosted = false,
   });
   final Widget child;
   final bool scrollable;
   final double height;
+  final bool frosted;
 
   @override
   Widget build(BuildContext context) {
@@ -78,7 +112,16 @@ class _SheetFrame extends StatelessWidget {
             ),
           );
     // En Cristal la ventana es de vidrio (un poco más tapada, para leer bien).
-    final card = GlassTheme.of(context).enabled
+    final card = frosted
+        ? GlassSurface(
+            borderRadius: BorderRadius.circular(32),
+            opacity: 0.38,
+            sigma: 30,
+            always: true,
+            neutral: true,
+            child: Material(type: MaterialType.transparency, child: content),
+          )
+        : GlassTheme.of(context).enabled
         ? GlassSurface(
             borderRadius: BorderRadius.circular(32),
             opacity: 0.72,

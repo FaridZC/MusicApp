@@ -1,9 +1,11 @@
 import 'dart:async';
+import 'dart:io';
 
 import 'package:audio_service/audio_service.dart';
 import 'package:audio_session/audio_session.dart';
 import 'package:http/http.dart' as http;
 import 'package:just_audio/just_audio.dart';
+import 'package:path_provider/path_provider.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
@@ -168,6 +170,7 @@ class AudioEngine implements PlaybackEngine, RemoteControls {
     _subs.add(
       _player.positionStream.listen((p) {
         if (p > Duration.zero) _lastPosition = p;
+        _checkEnd(p);
       }),
     );
     _subs.add(
@@ -349,6 +352,24 @@ class AudioEngine implements PlaybackEngine, RemoteControls {
       if (id == _loadId) _opening = false;
     }
     if (id != _loadId) return false;
+    // iPhone: si el reproductor de Apple no abre el enlace, se baja el audio
+    // completo (como una descarga, que sí funciona) y se toca el archivo.
+    if (_isIos && failed.isNotEmpty) {
+      _opening = true;
+      try {
+        final file = await _iosCacheFile(id, track, failed, errors);
+        if (file != null && id == _loadId) {
+          await _player.setFilePath(file, initialPosition: at);
+          if (id == _loadId) error.value = null;
+          return id == _loadId;
+        }
+      } catch (e) {
+        errors.add('Archivo: ${_short(e)}');
+      } finally {
+        if (id == _loadId) _opening = false;
+      }
+      if (id != _loadId) return false;
+    }
     error.value = errors.isEmpty
         ? 'YouTube no devolvió audio para esta canción.'
         : 'No se pudo reproducir el audio. ${errors.join(' · ')}';
@@ -360,6 +381,59 @@ class AudioEngine implements PlaybackEngine, RemoteControls {
       error.value = '${error.value}\n\n$report';
     }
     return false;
+  }
+
+  static bool get _isIos =>
+      !kIsWeb && defaultTargetPlatform == TargetPlatform.iOS;
+
+  /// Baja la canción a la carpeta temporal (`reproduciendo/`). Deja solo
+  /// la canción actual: las anteriores se borran.
+  Future<String?> _iosCacheFile(
+    int id,
+    Track track,
+    List<MediaLink> links,
+    List<String> errors,
+  ) async {
+    final dir = Directory(
+      '${(await getTemporaryDirectory()).path}/reproduciendo',
+    );
+    if (!dir.existsSync()) await dir.create(recursive: true);
+    final name = track.sourceId.replaceAll(RegExp(r'[^A-Za-z0-9_-]'), '_');
+    final target = File('${dir.path}/$name.m4a');
+    for (final old in dir.listSync().whereType<File>()) {
+      if (old.path != target.path) {
+        try {
+          old.deleteSync();
+        } catch (_) {}
+      }
+    }
+    if (target.existsSync() && target.lengthSync() > 0) return target.path;
+    final client = http.Client();
+    try {
+      // El iPhone no toca webm: solo m4a (AAC).
+      for (final link in links) {
+        if (link.url.query.contains('webm')) continue;
+        if (link.url.path.endsWith('.m3u8')) continue;
+        if (id != _loadId) return null;
+        final part = File('${target.path}.part');
+        try {
+          await fetchYoutubeAudio(
+            client,
+            link.url,
+            part,
+            headers: link.headers,
+          );
+          await part.rename(target.path);
+          return target.path;
+        } catch (e) {
+          errors.add('Archivo ${link.label}: ${_short(e)}');
+          if (part.existsSync()) await part.delete();
+        }
+      }
+    } finally {
+      client.close();
+    }
+    return null;
   }
 
   /// Pide el primer KB de cada enlace que falló y anota la respuesta.
@@ -447,8 +521,52 @@ class AudioEngine implements PlaybackEngine, RemoteControls {
   /// solo avisamos la primera vez, si no la cola avanzaba dos canciones.
   bool _completed = false;
 
+  /// En iPhone, con el enlace directo de YouTube, el reproductor de Apple a
+  /// veces no avisa que la canción terminó: el contador sigue avanzando (cree
+  /// que dura más) y la siguiente no empieza. Se usa la duración que ve la
+  /// persona (la de la canción, no la que reporta el reproductor): al pasarla,
+  /// la canción se da por terminada.
+  void _checkEnd(Duration position, {bool stopped = false}) {
+    if (defaultTargetPlatform != TargetPlatform.iOS) return;
+    final track = _current;
+    if (track == null || _completed || !active || _opening) return;
+    final known = track.duration;
+    final total = (known != null && known > Duration.zero)
+        ? known
+        : _player.duration;
+    if (total == null || total < const Duration(seconds: 5)) return;
+    // Sonando: un segundo de margen. Detenido por el sistema: ya llegó.
+    final margin = stopped
+        ? const Duration(seconds: -1)
+        : const Duration(milliseconds: 600);
+    if (position < total + margin) return;
+    if (!stopped && !_player.playing) return;
+    _completed = true;
+    _endedEarly = true;
+    unawaited(_player.pause());
+    _emit(EngineStatus.ended);
+  }
+
+  /// [_checkEnd] dio la canción por terminada (y la pausó): esa pausa no se
+  /// anuncia, para no tapar el "terminó".
+  bool _endedEarly = false;
+  bool _wasPlaying = false;
+
   void _onState(PlayerState s) {
     if (_current == null) return;
+    if (_endedEarly) {
+      if (s.processingState == ProcessingState.ready && !s.playing) return;
+      _endedEarly = false;
+    }
+    // AVPlayer se detuvo solo al final sin decir "completed".
+    if (s.processingState == ProcessingState.ready &&
+        !s.playing &&
+        _player.playing == false &&
+        _wasPlaying) {
+      _checkEnd(_player.position, stopped: true);
+      if (_endedEarly) return;
+    }
+    _wasPlaying = s.playing;
     final completed = s.processingState == ProcessingState.completed;
     if (completed && _completed) return;
     _completed = completed;

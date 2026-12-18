@@ -104,7 +104,9 @@ jobs:
   # misma versión "build-N" de Releases, así "Buscar actualizaciones" lo ve.
   ios:
     needs: build
-    runs-on: macos-latest
+    # Mac Intel: las Mac con chip Apple (macos-latest) de GitHub suelen estar
+    # ocupadas y la tarea se cancelaba tras 15 minutos esperando.
+    runs-on: macos-26-intel
     steps:
       - uses: actions/checkout@v6
 
