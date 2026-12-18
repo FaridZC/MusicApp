@@ -59,6 +59,10 @@ void main() {
     );
     await tester.pumpAndSettle();
     expect(find.text('Canciones descargadas'), findsOneWidget);
+    // Las listas empiezan cerradas; se abren tocando el título.
+    expect(find.text('Modelo de IA'), findsNothing);
+    await tester.tap(find.text('Karaoke'));
+    await tester.pumpAndSettle();
     expect(find.text('Modelo de IA'), findsOneWidget);
     expect(find.text('Canción ya no descargada'), findsOneWidget);
     expect(find.text('Vaciar'), findsOneWidget);

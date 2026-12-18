@@ -70,40 +70,10 @@ jobs:
           name: music-app-apk
           path: music-app.apk
 
-      # Notas de la versión: la sección "## Novedades" del PR fusionado
-      # (líneas "Nuevo: …", "Mejora: …", "Corrección: …"). Si no hay, el
-      # mensaje del commit, como antes.
-      - name: Notas de la versión
-        if: github.ref == 'refs/heads/main'
-        env:
-          GH_TOKEN: ${{ github.token }}
-          COMMIT_MESSAGE: ${{ github.event.head_commit.message }}
-        run: |
-          printf '%s\n' "$COMMIT_MESSAGE" > notas.md
-          pr=$(printf '%s' "$COMMIT_MESSAGE" | sed -n 's/^Merge pull request #\([0-9]*\).*/\1/p' | head -1)
-          if [ -n "$pr" ]; then
-            gh api "repos/${{ github.repository }}/pulls/$pr" --jq .body > pr.md || true
-            awk '/^## /{on = ($0 ~ /^## Novedades/); next} on' pr.md | sed '/^[[:space:]]*$/d' > novedades.md || true
-            if [ -s novedades.md ]; then mv novedades.md notas.md; fi
-          fi
-          cat notas.md
-
-      # En main, publica el APK en "Releases" para descargarlo desde el celular.
-      - name: Publicar en Releases
-        if: github.ref == 'refs/heads/main'
-        uses: softprops/action-gh-release@v3
-        with:
-          tag_name: build-${{ github.run_number }}
-          name: Music App (versión ${{ github.run_number }})
-          body_path: notas.md
-          prerelease: true
-          files: music-app.apk
-
   # IPA sin firmar para iPhone: se instala con Sideloadly (que lo firma con
-  # tu Apple ID). Usa el mismo número de versión que el APK y se sube a la
-  # misma versión "build-N" de Releases, así "Buscar actualizaciones" lo ve.
+  # tu Apple ID). Usa el mismo número de versión que el APK. Arranca a la
+  # vez que Android (no lo espera): así pide su Mac desde el inicio.
   ios:
-    needs: build
     # Mac Intel: las Mac con chip Apple (macos-latest) de GitHub suelen estar
     # ocupadas y la tarea se cancelaba tras 15 minutos esperando.
     runs-on: macos-26-intel
@@ -138,10 +108,48 @@ jobs:
           name: music-app-ipa
           path: music-app.ipa
 
-      # Se agrega a la versión que ya publicó el trabajo de Android.
+  # En main, publica la versión "build-N" en Releases con la APK y la IPA
+  # juntas, cuando terminan las dos. Si la IPA falla (por ejemplo, GitHub no
+  # tenía Mac libre), publica la APK sola; al reintentar la IPA, este paso
+  # se repite y la agrega.
+  release:
+    needs: [build, ios]
+    if: always() && github.ref == 'refs/heads/main' && needs.build.result == 'success'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/download-artifact@v6
+        with:
+          name: music-app-apk
+
+      - uses: actions/download-artifact@v6
+        if: needs.ios.result == 'success'
+        with:
+          name: music-app-ipa
+
+      # Notas de la versión: la sección "## Novedades" del PR fusionado
+      # (líneas "Nuevo: …", "Mejora: …", "Corrección: …"). Si no hay, el
+      # mensaje del commit, como antes.
+      - name: Notas de la versión
+        env:
+          GH_TOKEN: ${{ github.token }}
+          COMMIT_MESSAGE: ${{ github.event.head_commit.message }}
+        run: |
+          printf '%s\n' "$COMMIT_MESSAGE" > notas.md
+          pr=$(printf '%s' "$COMMIT_MESSAGE" | sed -n 's/^Merge pull request #\([0-9]*\).*/\1/p' | head -1)
+          if [ -n "$pr" ]; then
+            gh api "repos/${{ github.repository }}/pulls/$pr" --jq .body > pr.md || true
+            awk '/^## /{on = ($0 ~ /^## Novedades/); next} on' pr.md | sed '/^[[:space:]]*$/d' > novedades.md || true
+            if [ -s novedades.md ]; then mv novedades.md notas.md; fi
+          fi
+          cat notas.md
+
       - name: Publicar en Releases
-        if: github.ref == 'refs/heads/main'
         uses: softprops/action-gh-release@v3
         with:
           tag_name: build-${{ github.run_number }}
-          files: music-app.ipa
+          name: Music App (versión ${{ github.run_number }})
+          body_path: notas.md
+          prerelease: true
+          files: |
+            music-app.apk
+            music-app.ipa
