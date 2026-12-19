@@ -9,6 +9,7 @@ class GlassTheme extends ThemeExtension<GlassTheme> {
     this.enabled = false,
     this.reduceTransparency = false,
     this.pureBlack = false,
+    this.neon = false,
   });
 
   /// Estilo Cristal elegido en Ajustes > Tema.
@@ -22,6 +23,10 @@ class GlassTheme extends ThemeExtension<GlassTheme> {
   /// Lo pone `AppPalette.toTheme`; no hace falta pasarlo a mano.
   final bool pureBlack;
 
+  /// Tema Neón (solo con Cristal): fondo casi negro, bordes y brillos del
+  /// color del tema.
+  final bool neon;
+
   /// Si hay que desenfocar lo que queda detrás.
   bool get blur => enabled && !reduceTransparency;
 
@@ -33,10 +38,12 @@ class GlassTheme extends ThemeExtension<GlassTheme> {
     bool? enabled,
     bool? reduceTransparency,
     bool? pureBlack,
+    bool? neon,
   }) => GlassTheme(
     enabled: enabled ?? this.enabled,
     reduceTransparency: reduceTransparency ?? this.reduceTransparency,
     pureBlack: pureBlack ?? this.pureBlack,
+    neon: neon ?? this.neon,
   );
 
   @override
@@ -130,6 +137,7 @@ class GlassSurface extends StatelessWidget {
         circle: circle,
         radius: borderRadius,
         dark: dark,
+        neon: glass.enabled && glass.neon && !neutral ? scheme.primary : null,
       ),
       child: body,
     );
@@ -144,17 +152,26 @@ class GlassSurface extends StatelessWidget {
         ? ClipOval(child: body)
         : ClipRRect(borderRadius: borderRadius, child: body);
 
-    if (!shadow) return body;
+    // Neón: brillo suave del color del tema alrededor.
+    final neonGlow = glass.enabled && glass.neon && !neutral;
+    if (!shadow && !neonGlow) return body;
     return DecoratedBox(
       decoration: BoxDecoration(
         shape: shape,
         borderRadius: radius,
         boxShadow: [
-          BoxShadow(
-            color: Colors.black.withValues(alpha: dark ? 0.35 : 0.12),
-            blurRadius: 18,
-            offset: const Offset(0, 6),
-          ),
+          if (shadow)
+            BoxShadow(
+              color: Colors.black.withValues(alpha: dark ? 0.35 : 0.12),
+              blurRadius: 18,
+              offset: const Offset(0, 6),
+            ),
+          if (neonGlow)
+            BoxShadow(
+              color: scheme.primary.withValues(alpha: 0.28),
+              blurRadius: 16,
+              spreadRadius: -2,
+            ),
         ],
       ),
       child: body,
@@ -167,27 +184,43 @@ class _RimPainter extends CustomPainter {
     required this.circle,
     required this.radius,
     required this.dark,
+    this.neon,
   });
   final bool circle;
   final BorderRadius radius;
   final bool dark;
 
+  /// Neón: borde del color del tema.
+  final Color? neon;
+
   @override
   void paint(Canvas canvas, Size size) {
     final rect = Offset.zero & size;
+    final neon = this.neon;
     final paint = Paint()
       ..style = PaintingStyle.stroke
-      ..strokeWidth = 1.2
-      ..shader = LinearGradient(
-        begin: Alignment.topLeft,
-        end: Alignment.bottomRight,
-        colors: [
-          Colors.white.withValues(alpha: dark ? 0.45 : 0.85),
-          Colors.white.withValues(alpha: dark ? 0.06 : 0.25),
-          Colors.white.withValues(alpha: dark ? 0.18 : 0.5),
-        ],
-        stops: const [0, 0.55, 1],
-      ).createShader(rect);
+      ..strokeWidth = neon != null ? 1.4 : 1.2
+      ..shader = neon != null
+          ? LinearGradient(
+              begin: Alignment.topLeft,
+              end: Alignment.bottomRight,
+              colors: [
+                neon.withValues(alpha: 0.95),
+                neon.withValues(alpha: 0.35),
+                neon.withValues(alpha: 0.7),
+              ],
+              stops: const [0, 0.55, 1],
+            ).createShader(rect)
+          : LinearGradient(
+              begin: Alignment.topLeft,
+              end: Alignment.bottomRight,
+              colors: [
+                Colors.white.withValues(alpha: dark ? 0.45 : 0.85),
+                Colors.white.withValues(alpha: dark ? 0.06 : 0.25),
+                Colors.white.withValues(alpha: dark ? 0.18 : 0.5),
+              ],
+              stops: const [0, 0.55, 1],
+            ).createShader(rect);
     final inner = rect.deflate(0.6);
     if (circle) {
       canvas.drawOval(inner, paint);
@@ -198,7 +231,72 @@ class _RimPainter extends CustomPainter {
 
   @override
   bool shouldRepaint(_RimPainter old) =>
-      old.circle != circle || old.radius != radius || old.dark != dark;
+      old.circle != circle ||
+      old.radius != radius ||
+      old.dark != dark ||
+      old.neon != neon;
+}
+
+/// Ícono "de vidrio", sin círculo: relleno translúcido en degradado (más
+/// claro arriba), un filo brillante arriba y una sombra suave, para que
+/// parezca una pieza de cristal sobre el fondo. Con [tint] (encendido) toma
+/// ese color.
+class GlassIcon extends StatelessWidget {
+  const GlassIcon({super.key, required this.icon, this.size = 28, this.tint});
+  final Widget icon;
+  final double size;
+  final Color? tint;
+
+  @override
+  Widget build(BuildContext context) {
+    final dark = Theme.of(context).brightness == Brightness.dark;
+    final base = tint ?? Theme.of(context).colorScheme.onSurface;
+    Widget paint(Color color) => IconTheme.merge(
+      data: IconThemeData(size: size, color: color),
+      // El color del ícono lo pone el degradado, no el que traiga.
+      child: ColorFiltered(
+        colorFilter: ColorFilter.mode(color, BlendMode.srcIn),
+        child: icon,
+      ),
+    );
+    Widget gradient(List<Color> colors) => ShaderMask(
+      blendMode: BlendMode.srcIn,
+      shaderCallback: (r) => LinearGradient(
+        begin: Alignment.topCenter,
+        end: Alignment.bottomCenter,
+        colors: colors,
+      ).createShader(r),
+      child: paint(Colors.white),
+    );
+    return Stack(
+      alignment: Alignment.center,
+      clipBehavior: Clip.none,
+      children: [
+        // Sombra suave debajo.
+        Transform.translate(
+          offset: const Offset(0, 2),
+          child: ImageFiltered(
+            imageFilter: ImageFilter.blur(sigmaX: 3, sigmaY: 3),
+            child: paint(Colors.black.withValues(alpha: dark ? 0.45 : 0.18)),
+          ),
+        ),
+        // Filo brillante: el mismo ícono, claro y un poco más arriba.
+        Transform.translate(
+          offset: const Offset(0, -0.8),
+          child: paint(Colors.white.withValues(alpha: dark ? 0.75 : 0.95)),
+        ),
+        // Cuerpo de vidrio: translúcido, más claro arriba.
+        gradient([
+          Color.lerp(
+            base,
+            Colors.white,
+            dark ? 0.35 : 0.25,
+          )!.withValues(alpha: dark ? 0.95 : 0.9),
+          base.withValues(alpha: dark ? 0.55 : 0.62),
+        ]),
+      ],
+    );
+  }
 }
 
 /// Se "hunde" un poco mientras se mantiene apretado.
@@ -347,7 +445,7 @@ class GlassBackdrop extends StatelessWidget {
     }
     final scheme = Theme.of(context).colorScheme;
     final dark = Theme.of(context).brightness == Brightness.dark;
-    final a = dark ? 0.38 : 0.30;
+    final a = glass.neon ? 0.30 : (dark ? 0.42 : 0.38);
 
     Widget blob(Alignment at, Color color, double radius) => Positioned.fill(
       child: DecoratedBox(
@@ -372,9 +470,15 @@ class GlassBackdrop extends StatelessWidget {
           child: RepaintBoundary(
             child: Stack(
               children: [
-                blob(const Alignment(-1.1, -0.9), scheme.primary, 1.1),
-                blob(const Alignment(1.2, -0.1), scheme.tertiary, 0.9),
-                blob(const Alignment(-0.6, 1.1), scheme.secondary, 1.0),
+                if (glass.neon) ...[
+                  // Neón: dos luces del color sobre casi negro.
+                  blob(const Alignment(-1.0, -1.0), scheme.primary, 0.8),
+                  blob(const Alignment(1.1, 1.0), scheme.secondary, 0.9),
+                ] else ...[
+                  blob(const Alignment(-1.1, -0.9), scheme.primary, 1.1),
+                  blob(const Alignment(1.2, -0.1), scheme.tertiary, 0.9),
+                  blob(const Alignment(-0.6, 1.1), scheme.secondary, 1.0),
+                ],
               ],
             ),
           ),

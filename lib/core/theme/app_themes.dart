@@ -16,6 +16,10 @@ class AppPalette {
     required this.lightSurface,
     required this.lightText,
     required this.onAccent,
+    required this.secondary,
+    this.lightAccent,
+    this.lightOnAccent,
+    this.neon = false,
   });
 
   final String id;
@@ -28,6 +32,22 @@ class AppPalette {
   final Color lightBackground;
   final Color lightSurface;
   final Color lightText;
+
+  /// Segundo tono (el del fondo del ícono): manchas del fondo de Cristal y
+  /// detalles.
+  final Color secondary;
+
+  /// Acento en modo claro, si el de oscuro se pierde sobre fondo claro
+  /// (p. ej. Grafito: blanco en oscuro, negro en claro).
+  final Color? lightAccent;
+  final Color? lightOnAccent;
+
+  /// Color del tema Neón (solo en Cristal y siempre oscuro).
+  final bool neon;
+
+  /// Acento según el modo.
+  Color accentFor(Brightness b) =>
+      b == Brightness.light ? (lightAccent ?? accent) : accent;
 
   /// Con [pureBlack] (solo en oscuro) el fondo es negro total para ahorrar
   /// batería en pantallas OLED; las tarjetas conservan un leve tono del tema.
@@ -43,6 +63,8 @@ class AppPalette {
   }) {
     final dark = brightness == Brightness.dark;
     final oled = dark && pureBlack;
+    final accent = accentFor(brightness);
+    final onAccentColor = dark ? onAccent : (lightOnAccent ?? onAccent);
     final background = oled
         ? const Color(0xFF000000)
         : dark
@@ -56,7 +78,11 @@ class AppPalette {
     final text = dark ? darkText : lightText;
     final on = glass.enabled;
     if (on && oled) glass = glass.copyWith(pureBlack: true);
-    final rim = Colors.white.withValues(alpha: dark ? 0.14 : 0.6);
+    final neonOn = on && glass.neon;
+    // Neón: bordes del color del tema en vez de blancos.
+    final rim = neonOn
+        ? accent.withValues(alpha: 0.55)
+        : Colors.white.withValues(alpha: dark ? 0.14 : 0.6);
     final glassCard = oled
         ? (glass.reduceTransparency
               ? Color.alphaBlend(accent.withValues(alpha: 0.06), Colors.black)
@@ -64,6 +90,9 @@ class AppPalette {
         : glass.reduceTransparency
         ? Color.alphaBlend(accent.withValues(alpha: 0.06), surface)
         : surface.withValues(alpha: dark ? 0.55 : 0.6);
+    final glow = neonOn
+        ? [Shadow(color: accent.withValues(alpha: 0.75), blurRadius: 14)]
+        : null;
 
     final scheme =
         ColorScheme.fromSeed(
@@ -71,11 +100,26 @@ class AppPalette {
           brightness: brightness,
         ).copyWith(
           primary: accent,
-          onPrimary: onAccent,
+          onPrimary: onAccentColor,
+          secondary: secondary,
+          tertiary: Color.lerp(accent, secondary, 0.5),
           surface: background,
           onSurface: text,
           surfaceContainer: surface,
           surfaceContainerHighest: surface,
+          // Chips, pastillas y botones tonales con el color de verdad, no un
+          // gris del color.
+          secondaryContainer: Color.alphaBlend(
+            accent.withValues(alpha: dark ? 0.28 : 0.22),
+            surface,
+          ),
+          onSecondaryContainer: text,
+          outlineVariant: neonOn
+              ? accent.withValues(alpha: 0.35)
+              : Color.alphaBlend(
+                  accent.withValues(alpha: dark ? 0.18 : 0.22),
+                  surface,
+                ),
         );
 
     return ThemeData(
@@ -111,11 +155,18 @@ class AppPalette {
         foregroundColor: text,
         elevation: 0,
         centerTitle: false,
-        titleTextStyle: TextStyle(
-          color: text,
-          fontSize: 30,
-          fontWeight: FontWeight.w800,
-        ),
+        // Sobre la letra del sistema (la de los demás textos).
+        titleTextStyle:
+            (dark
+                    ? Typography.material2021().white
+                    : Typography.material2021().black)
+                .headlineMedium!
+                .copyWith(
+                  color: text,
+                  fontSize: 30,
+                  fontWeight: FontWeight.w800,
+                  shadows: glow,
+                ),
       ),
       cardTheme: CardThemeData(
         color: on ? glassCard : surface,
@@ -129,7 +180,28 @@ class AppPalette {
         backgroundColor: on ? Colors.transparent : surface,
         indicatorColor: accent.withValues(alpha: on ? 0.28 : 0.35),
         elevation: 0,
+        iconTheme: neonOn
+            ? WidgetStateProperty.resolveWith(
+                (states) => states.contains(WidgetState.selected)
+                    ? IconThemeData(color: accent, shadows: glow)
+                    : IconThemeData(color: text.withValues(alpha: 0.75)),
+              )
+            : null,
       ),
+      switchTheme: neonOn
+          ? SwitchThemeData(
+              trackColor: WidgetStateProperty.resolveWith(
+                (states) => states.contains(WidgetState.selected)
+                    ? accent.withValues(alpha: 0.85)
+                    : surface,
+              ),
+              thumbColor: WidgetStateProperty.resolveWith(
+                (states) => states.contains(WidgetState.selected)
+                    ? Colors.white
+                    : text.withValues(alpha: 0.6),
+              ),
+            )
+          : null,
       popupMenuTheme: on
           ? PopupMenuThemeData(
               color: surface.withValues(alpha: 0.96),
@@ -157,57 +229,206 @@ class AppPalette {
   }
 }
 
-/// Temas disponibles en Ajustes. El primero es el tema por defecto.
+/// Los 6 colores, sacados de los 6 íconos planos de la app. El primero es
+/// el de por defecto. En modo claro el fondo lleva bastante color para que
+/// la app no se vea blanca.
 const appPalettes = <AppPalette>[
   AppPalette(
-    id: 'acid_olive',
-    name: 'Acid Olive',
-    accent: Color(0xFFB5C96A),
-    onAccent: Color(0xFF171A16),
-    darkBackground: Color(0xFF171A16),
-    darkSurface: Color(0xFF242820),
-    darkText: Color(0xFFF3F1E9),
-    lightBackground: Color(0xFFF3F1E9),
-    lightSurface: Color(0xFFE6E8DA),
-    lightText: Color(0xFF171A16),
+    id: 'violeta',
+    name: 'Violeta',
+    accent: Color(0xFFA08CF0),
+    onAccent: Color(0xFF12101F),
+    lightAccent: Color(0xFF7B5CE6),
+    lightOnAccent: Color(0xFFFFFFFF),
+    secondary: Color(0xFF3B4BC8),
+    darkBackground: Color(0xFF12101F),
+    darkSurface: Color(0xFF211C38),
+    darkText: Color(0xFFEEEBFA),
+    lightBackground: Color(0xFFE9E4FA),
+    lightSurface: Color(0xFFDAD1F7),
+    lightText: Color(0xFF16122B),
   ),
   AppPalette(
-    id: 'lavanda',
-    name: 'Lavanda',
-    accent: Color(0xFF8B5CF6),
+    id: 'grafito',
+    name: 'Grafito',
+    accent: Color(0xFFEDEDED),
+    onAccent: Color(0xFF0B0B0C),
+    lightAccent: Color(0xFF17171A),
+    lightOnAccent: Color(0xFFFFFFFF),
+    secondary: Color(0xFF6B6B76),
+    darkBackground: Color(0xFF0B0B0C),
+    darkSurface: Color(0xFF1C1C20),
+    darkText: Color(0xFFF2F2F3),
+    lightBackground: Color(0xFFE4E4E8),
+    lightSurface: Color(0xFFD3D3D9),
+    lightText: Color(0xFF0E0E10),
+  ),
+  AppPalette(
+    id: 'indigo',
+    name: 'Índigo',
+    accent: Color(0xFF8E7EF7),
+    onAccent: Color(0xFF0F0A24),
+    lightAccent: Color(0xFF4B3BC0),
+    lightOnAccent: Color(0xFFFFFFFF),
+    secondary: Color(0xFF2A1B66),
+    darkBackground: Color(0xFF100C24),
+    darkSurface: Color(0xFF1F1842),
+    darkText: Color(0xFFECE9FA),
+    lightBackground: Color(0xFFE6E3F6),
+    lightSurface: Color(0xFFD4CDF0),
+    lightText: Color(0xFF140F2E),
+  ),
+  AppPalette(
+    id: 'menta',
+    name: 'Menta',
+    accent: Color(0xFF5EEBC0),
+    onAccent: Color(0xFF04202A),
+    lightAccent: Color(0xFF0E9C78),
+    lightOnAccent: Color(0xFFFFFFFF),
+    secondary: Color(0xFF0B5566),
+    darkBackground: Color(0xFF061A22),
+    darkSurface: Color(0xFF0E2D37),
+    darkText: Color(0xFFE6FBF4),
+    lightBackground: Color(0xFFDCF2EB),
+    lightSurface: Color(0xFFC5E8DD),
+    lightText: Color(0xFF062029),
+  ),
+  AppPalette(
+    id: 'naranja',
+    name: 'Naranja',
+    accent: Color(0xFFF4592A),
     onAccent: Color(0xFFFFFFFF),
-    darkBackground: Color(0xFF15131C),
-    darkSurface: Color(0xFF221F2C),
-    darkText: Color(0xFFF1EEF8),
-    lightBackground: Color(0xFFF5F3FA),
-    lightSurface: Color(0xFFE8E4F2),
-    lightText: Color(0xFF15131C),
+    lightAccent: Color(0xFFE04816),
+    secondary: Color(0xFF7A1E3A),
+    darkBackground: Color(0xFF1A0811),
+    darkSurface: Color(0xFF2D1320),
+    darkText: Color(0xFFFCEDE7),
+    lightBackground: Color(0xFFFAE3DA),
+    lightSurface: Color(0xFFF3CDBF),
+    lightText: Color(0xFF22080F),
   ),
   AppPalette(
-    id: 'coral',
-    name: 'Coral',
-    accent: Color(0xFFFF6B5B),
-    onAccent: Color(0xFF1A1110),
-    darkBackground: Color(0xFF1A1514),
-    darkSurface: Color(0xFF2A2120),
-    darkText: Color(0xFFF8EFEC),
-    lightBackground: Color(0xFFFBF5F3),
-    lightSurface: Color(0xFFF1E4E0),
-    lightText: Color(0xFF1A1514),
-  ),
-  AppPalette(
-    id: 'oceano',
-    name: 'Océano',
-    accent: Color(0xFF38BDF8),
-    onAccent: Color(0xFF0B1620),
-    darkBackground: Color(0xFF0E151B),
-    darkSurface: Color(0xFF1A242D),
-    darkText: Color(0xFFEAF2F7),
-    lightBackground: Color(0xFFF2F7FA),
-    lightSurface: Color(0xFFE1ECF2),
-    lightText: Color(0xFF0E151B),
+    id: 'azul',
+    name: 'Azul',
+    accent: Color(0xFF7171FF),
+    onAccent: Color(0xFFFFFFFF),
+    lightAccent: Color(0xFF3434D8),
+    secondary: Color(0xFFC6E05A),
+    darkBackground: Color(0xFF0C0E30),
+    darkSurface: Color(0xFF191C4C),
+    darkText: Color(0xFFECEDFD),
+    lightBackground: Color(0xFFE2E3FA),
+    lightSurface: Color(0xFFCDD0F6),
+    lightText: Color(0xFF0C0E30),
   ),
 ];
 
-AppPalette paletteById(String? id) =>
-    appPalettes.firstWhere((p) => p.id == id, orElse: () => appPalettes.first);
+/// Los 6 colores del tema Neón (de los íconos neón). Siempre oscuros.
+const neonPalettes = <AppPalette>[
+  AppPalette(
+    id: 'neon_laser',
+    name: 'Láser',
+    neon: true,
+    accent: Color(0xFF3FF0F0),
+    onAccent: Color(0xFF00181A),
+    secondary: Color(0xFF1E7BFF),
+    darkBackground: Color(0xFF03080D),
+    darkSurface: Color(0xFF0A1922),
+    darkText: Color(0xFFE8FDFF),
+    lightBackground: Color(0xFF03080D),
+    lightSurface: Color(0xFF0A1922),
+    lightText: Color(0xFFE8FDFF),
+  ),
+  AppPalette(
+    id: 'neon_aurora',
+    name: 'Aurora',
+    neon: true,
+    accent: Color(0xFFE452E4),
+    onAccent: Color(0xFF1A001A),
+    secondary: Color(0xFF7860F0),
+    darkBackground: Color(0xFF07040F),
+    darkSurface: Color(0xFF170D26),
+    darkText: Color(0xFFFBEFFF),
+    lightBackground: Color(0xFF07040F),
+    lightSurface: Color(0xFF170D26),
+    lightText: Color(0xFFFBEFFF),
+  ),
+  AppPalette(
+    id: 'neon_eclipse',
+    name: 'Eclipse',
+    neon: true,
+    accent: Color(0xFFFFB02E),
+    onAccent: Color(0xFF1A0E00),
+    secondary: Color(0xFFFF6A1A),
+    darkBackground: Color(0xFF0A0603),
+    darkSurface: Color(0xFF1D1308),
+    darkText: Color(0xFFFFF6E8),
+    lightBackground: Color(0xFF0A0603),
+    lightSurface: Color(0xFF1D1308),
+    lightText: Color(0xFFFFF6E8),
+  ),
+  AppPalette(
+    id: 'neon_ion',
+    name: 'Ion',
+    neon: true,
+    accent: Color(0xFF22F59A),
+    onAccent: Color(0xFF00180D),
+    secondary: Color(0xFF00B3A0),
+    darkBackground: Color(0xFF030A07),
+    darkSurface: Color(0xFF0A1D15),
+    darkText: Color(0xFFEAFFF5),
+    lightBackground: Color(0xFF030A07),
+    lightSurface: Color(0xFF0A1D15),
+    lightText: Color(0xFFEAFFF5),
+  ),
+  AppPalette(
+    id: 'neon_plasma',
+    name: 'Plasma',
+    neon: true,
+    accent: Color(0xFFFF5CC8),
+    onAccent: Color(0xFF1A0012),
+    secondary: Color(0xFF8A2BE2),
+    darkBackground: Color(0xFF0B0410),
+    darkSurface: Color(0xFF1E0C25),
+    darkText: Color(0xFFFFEEF9),
+    lightBackground: Color(0xFF0B0410),
+    lightSurface: Color(0xFF1E0C25),
+    lightText: Color(0xFFFFEEF9),
+  ),
+  AppPalette(
+    id: 'neon_solar',
+    name: 'Solar',
+    neon: true,
+    accent: Color(0xFFFF3B5C),
+    onAccent: Color(0xFFFFFFFF),
+    secondary: Color(0xFFFF7A1A),
+    darkBackground: Color(0xFF0C0305),
+    darkSurface: Color(0xFF210A11),
+    darkText: Color(0xFFFFEEF0),
+    lightBackground: Color(0xFF0C0305),
+    lightSurface: Color(0xFF210A11),
+    lightText: Color(0xFFFFEEF0),
+  ),
+];
+
+/// Colores que ya no existen, guardados en celulares o cuentas: pasan al
+/// más parecido.
+const _oldPalettes = {
+  'lavanda': 'violeta',
+  'oceano': 'azul',
+  'coral': 'naranja',
+  'acid_olive': 'menta',
+};
+
+AppPalette paletteById(String? id) {
+  final wanted = _oldPalettes[id] ?? id;
+  return appPalettes.firstWhere(
+    (p) => p.id == wanted,
+    orElse: () => appPalettes.first,
+  );
+}
+
+AppPalette neonPaletteById(String? id) => neonPalettes.firstWhere(
+  (p) => p.id == id,
+  orElse: () => neonPalettes.first,
+);

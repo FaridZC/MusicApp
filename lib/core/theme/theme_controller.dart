@@ -28,3 +28,30 @@ class ThemeController extends Notifier<AppPalette> {
 final themeControllerProvider = NotifierProvider<ThemeController, AppPalette>(
   ThemeController.new,
 );
+
+/// Color elegido para el tema Neón (aparte del color normal, así al volver
+/// a Cristal o Clásico sigue el de antes).
+class NeonPaletteController extends Notifier<AppPalette> {
+  static const _key = 'neon_palette_id';
+
+  @override
+  AppPalette build() {
+    _load();
+    return neonPalettes.first;
+  }
+
+  Future<void> _load() async {
+    final prefs = await SharedPreferences.getInstance();
+    state = neonPaletteById(prefs.getString(_key));
+  }
+
+  Future<void> select(AppPalette palette) async {
+    state = palette;
+    final prefs = await SharedPreferences.getInstance();
+    await prefs.setString(_key, palette.id);
+  }
+}
+
+final neonPaletteProvider = NotifierProvider<NeonPaletteController, AppPalette>(
+  NeonPaletteController.new,
+);

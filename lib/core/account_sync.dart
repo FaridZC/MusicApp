@@ -29,6 +29,8 @@ final accountSyncProvider = Provider<void>((ref) {
       'pure_black': look.pureBlack,
       'glass': look.glass,
       'reduce_transparency': look.reduceTransparency,
+      'neon': look.neon,
+      'neon_palette': ref.read(neonPaletteProvider).id,
     };
   }
 
@@ -43,6 +45,7 @@ final accountSyncProvider = Provider<void>((ref) {
   ref
     ..onDispose(() => saveLater?.cancel())
     ..listen(themeControllerProvider, (_, _) => save())
+    ..listen(neonPaletteProvider, (_, _) => save())
     ..listen(appearanceProvider, (_, _) => save());
 
   Future<void> start() async {
@@ -59,6 +62,11 @@ final accountSyncProvider = Provider<void>((ref) {
             .read(themeControllerProvider.notifier)
             .select(paletteById(id));
       }
+      if (saved['neon_palette'] case final String id) {
+        await ref
+            .read(neonPaletteProvider.notifier)
+            .select(neonPaletteById(id));
+      }
       if (saved['theme_mode'] case final String mode) {
         await ref
             .read(appearanceProvider.notifier)
@@ -71,6 +79,7 @@ final accountSyncProvider = Provider<void>((ref) {
                 pureBlack: saved['pure_black'] == true,
                 glass: saved['glass'] == true,
                 reduceTransparency: saved['reduce_transparency'] == true,
+                neon: saved['neon'] == true,
               ),
             );
       }

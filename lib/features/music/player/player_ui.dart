@@ -97,7 +97,7 @@ class _PlayerHostState extends ConsumerState<PlayerHost>
   // Deslizar el minirreproductor: hacia arriba lo abre, hacia abajo lo cierra.
   void _miniDragUpdate(DragUpdateDetails d) {
     final dy = d.primaryDelta!;
-    if (_drop.value > 0 || (_open.value == 0 && dy > 0)) {
+    if (_drop.value > 0 || (_closed && dy > 0)) {
       _drop.value = (_drop.value + dy / _dropDistance).clamp(0.0, 1.0);
       return;
     }
@@ -117,10 +117,19 @@ class _PlayerHostState extends ConsumerState<PlayerHost>
   }
 
   void _settle(bool expanded, {double velocity = 0}) {
-    _open.animateWith(
-      SpringSimulation(_spring, _open.value, expanded ? 1 : 0, velocity),
-    );
+    final target = expanded ? 1.0 : 0.0;
+    // El resorte termina "casi" en el destino (p. ej. 0,0003): al acabar se
+    // deja exacto, si no el reproductor parece un poquito abierto y la
+    // portada del mini no se esconde en el chat.
+    _open
+        .animateWith(SpringSimulation(_spring, _open.value, target, velocity))
+        .then((_) {
+          if (mounted) _open.value = target;
+        });
   }
+
+  /// Cerrado (o casi): ahí el mini y su portada se ven o se esconden juntos.
+  bool get _closed => _open.value < 0.01;
 
   void _dragUpdate(DragUpdateDetails d) {
     _open.stop();
@@ -369,7 +378,7 @@ class _PlayerHostState extends ConsumerState<PlayerHost>
                                   width: tablet ? w : panelW,
                                 )
                               : _HideWithMini(
-                                  hidden: widget.hideMini && _open.value == 0,
+                                  hidden: widget.hideMini && _closed,
                                   child: Opacity(
                                     opacity: 1 - _drop.value,
                                     child: video
@@ -796,7 +805,7 @@ class FullPlayer extends ConsumerWidget {
     final glass = GlassTheme.of(context).enabled;
     // Color de acento: en Cristal, el de la portada (aclarado); en Clásico,
     // el del tema, como siempre.
-    final accent = tint == null || !glass
+    final accent = tint == null || !glass || GlassTheme.of(context).neon
         ? scheme.primary
         : Color.lerp(
             tint,
@@ -911,21 +920,21 @@ class FullPlayer extends ConsumerWidget {
                     ],
                   ),
                 ),
-                IconButton(
+                _FirmTap(
                   tooltip: fav ? 'Quitar de Favoritos' : 'Agregar a Favoritos',
-                  iconSize: 30,
-                  icon: AnimatedSwitcher(
+                  onTap: () =>
+                      ref.read(libraryActionsProvider).toggleFavorite(track),
+                  child: AnimatedSwitcher(
                     duration: const Duration(milliseconds: 250),
                     transitionBuilder: (c, a) =>
                         ScaleTransition(scale: a, child: c),
                     child: Icon(
                       fav ? Icons.favorite : Icons.favorite_border,
                       key: ValueKey(fav),
+                      size: 30,
                       color: fav ? accent : null,
                     ),
                   ),
-                  onPressed: () =>
-                      ref.read(libraryActionsProvider).toggleFavorite(track),
                 ),
               ],
             ),
@@ -966,6 +975,9 @@ class FullPlayer extends ConsumerWidget {
               _PlayerButton(
                 tooltip: 'Aleatorio',
                 size: 44,
+                iconSize: 28,
+                bare: true,
+                tint: accent,
                 active: s.shuffle,
                 icon: Icon(
                   Icons.shuffle_rounded,
@@ -976,7 +988,8 @@ class FullPlayer extends ConsumerWidget {
               _PlayerButton(
                 tooltip: 'Anterior',
                 size: 56,
-                iconSize: 36,
+                iconSize: 44,
+                bare: true,
                 icon: const Icon(Icons.skip_previous_rounded),
                 onPressed: player.previous,
               ),
@@ -1012,12 +1025,16 @@ class FullPlayer extends ConsumerWidget {
               _PlayerButton(
                 tooltip: 'Siguiente',
                 size: 56,
-                iconSize: 36,
+                iconSize: 44,
+                bare: true,
                 icon: const Icon(Icons.skip_next_rounded),
                 onPressed: player.next,
               ),
               _PlayerButton(
                 size: 44,
+                iconSize: 28,
+                bare: true,
+                tint: accent,
                 active: s.repeat != LoopMode.off,
                 tooltip: switch (s.repeat) {
                   LoopMode.off => 'Repetir',
@@ -1258,6 +1275,35 @@ class BlurredArtBackground extends StatelessWidget {
             ),
           ),
         ),
+        // Neón: más oscuro y con las luces del color del tema, como el resto
+        // de la app.
+        if (GlassTheme.of(context).neon) ...[
+          ColoredBox(color: Colors.black.withValues(alpha: 0.45)),
+          DecoratedBox(
+            decoration: BoxDecoration(
+              gradient: RadialGradient(
+                center: const Alignment(-1, -1),
+                radius: 0.9,
+                colors: [
+                  scheme.primary.withValues(alpha: 0.30),
+                  scheme.primary.withValues(alpha: 0),
+                ],
+              ),
+            ),
+          ),
+          DecoratedBox(
+            decoration: BoxDecoration(
+              gradient: RadialGradient(
+                center: const Alignment(1.1, 1),
+                radius: 1.0,
+                colors: [
+                  scheme.secondary.withValues(alpha: 0.28),
+                  scheme.secondary.withValues(alpha: 0),
+                ],
+              ),
+            ),
+          ),
+        ],
         child,
       ],
     );
@@ -1334,6 +1380,8 @@ class _PlayerButton extends StatelessWidget {
     this.iconSize = 24,
     this.active = false,
     this.strong = false,
+    this.bare = false,
+    this.tint,
   });
 
   final Widget icon;
@@ -1341,6 +1389,13 @@ class _PlayerButton extends StatelessWidget {
   final String? tooltip;
   final double size;
   final double iconSize;
+
+  /// Sin círculo: en Cristal el vidrio va en el propio ícono (aleatorio,
+  /// anterior, siguiente y repetir). Solo Play/Pausa conserva el círculo.
+  final bool bare;
+
+  /// Color del ícono de vidrio cuando está encendido (aleatorio, repetir).
+  final Color? tint;
 
   /// Encendido (aleatorio, repetir): el vidrio se nota un poco más.
   final bool active;
@@ -1358,6 +1413,29 @@ class _PlayerButton extends StatelessWidget {
         icon: icon,
         onPressed: onPressed,
       );
+    }
+    if (bare) {
+      Widget button = PressScale(
+        child: SizedBox.square(
+          dimension: max(size, 48),
+          child: Material(
+            type: MaterialType.transparency,
+            child: InkResponse(
+              radius: size / 2 + 4,
+              onTap: onPressed,
+              child: Center(
+                child: GlassIcon(
+                  icon: icon,
+                  size: iconSize,
+                  tint: active ? tint : null,
+                ),
+              ),
+            ),
+          ),
+        ),
+      );
+      if (tooltip != null) button = Tooltip(message: tooltip, child: button);
+      return button;
     }
     Widget button = PressScale(
       child: SizedBox.square(
@@ -1390,6 +1468,69 @@ class _PlayerButton extends StatelessWidget {
   }
 }
 
+/// Botón que responde al toque aunque otro gesto (deslizar el reproductor
+/// hacia abajo) gane la pelea de gestos. En algunos Huawei el toque llega con
+/// un temblor mínimo y el arrastre se lo quedaba: el corazón no hacía nada.
+/// Aquí basta con soltar el dedo cerca de donde se apoyó.
+class _FirmTap extends StatefulWidget {
+  const _FirmTap({
+    required this.tooltip,
+    required this.onTap,
+    required this.child,
+  });
+  final String tooltip;
+  final VoidCallback onTap;
+  final Widget child;
+
+  @override
+  State<_FirmTap> createState() => _FirmTapState();
+}
+
+class _FirmTapState extends State<_FirmTap> {
+  static const _maxMove = 24.0;
+  Offset? _down;
+  bool _pressed = false;
+
+  @override
+  Widget build(BuildContext context) => Tooltip(
+    message: widget.tooltip,
+    child: Semantics(
+      button: true,
+      onTap: widget.onTap,
+      child: Listener(
+        behavior: HitTestBehavior.opaque,
+        onPointerDown: (e) => setState(() {
+          _down = e.position;
+          _pressed = true;
+        }),
+        onPointerCancel: (_) => setState(() {
+          _down = null;
+          _pressed = false;
+        }),
+        onPointerUp: (e) {
+          final down = _down;
+          setState(() {
+            _down = null;
+            _pressed = false;
+          });
+          if (down != null && (e.position - down).distance < _maxMove) {
+            HapticFeedback.selectionClick();
+            widget.onTap();
+          }
+        },
+        child: SizedBox.square(
+          dimension: 48,
+          child: AnimatedScale(
+            scale: _pressed ? 0.85 : 1,
+            duration: const Duration(milliseconds: 120),
+            child: Center(child: widget.child),
+          ),
+        ),
+      ),
+    ),
+  );
+}
+
 /// Línea de tiempo pareja (sin bolita), como en Apple Music: se engrosa al
 /// tocarla y se puede arrastrar o tocar para saltar.
 class _ProgressBar extends StatefulWidget {
@@ -1415,7 +1556,11 @@ class _ProgressBarState extends State<_ProgressBar> {
 
   @override
   Widget build(BuildContext context) {
-    final color = Theme.of(context).colorScheme.onSurface;
+    // Neón: la línea con el color del tema (y su brillo).
+    final neon = GlassTheme.of(context).enabled && GlassTheme.of(context).neon;
+    final color = neon
+        ? Theme.of(context).colorScheme.primary
+        : Theme.of(context).colorScheme.onSurface;
     final value = (_drag ?? widget.value).clamp(0.0, widget.max);
     final fraction = widget.max <= 0 ? 0.0 : value / widget.max;
     final active = _drag != null;
@@ -1447,6 +1592,14 @@ class _ProgressBarState extends State<_ProgressBar> {
                   decoration: BoxDecoration(
                     color: color.withValues(alpha: 0.22),
                     borderRadius: BorderRadius.circular(8),
+                    boxShadow: neon
+                        ? [
+                            BoxShadow(
+                              color: color.withValues(alpha: 0.45),
+                              blurRadius: 10,
+                            ),
+                          ]
+                        : null,
                   ),
                   clipBehavior: Clip.antiAlias,
                   alignment: Alignment.centerLeft,

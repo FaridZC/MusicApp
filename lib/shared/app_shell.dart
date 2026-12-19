@@ -85,6 +85,10 @@ class AppShell extends StatelessWidget {
       // iPad o tablet: barra lateral a la izquierda en vez de la de abajo.
       final width = tabletSidebarWidth(MediaQuery.sizeOf(context).width);
       return Scaffold(
+        // El teclado lo acomoda cada pantalla (su propio Scaffold). Si este
+        // también se achicara, el espacio del teclado se restaría dos veces y
+        // en la tablet acostada Buscar quedaría vacío.
+        resizeToAvoidBottomInset: false,
         body: Row(
           children: [
             _Sidebar(
@@ -190,6 +194,9 @@ class _Sidebar extends StatelessWidget {
                     duration: const Duration(milliseconds: 200),
                     width: 56,
                     height: 32,
+                    // Centrado: con el globito de no leídos (Mensajes) el
+                    // ícono no se corre a la izquierda.
+                    alignment: Alignment.center,
                     decoration: BoxDecoration(
                       color: bg,
                       borderRadius: BorderRadius.circular(16),
