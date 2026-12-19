@@ -98,6 +98,11 @@ class KaraokeTimes {
   static String format(Duration d) =>
       '${d.inMinutes}:${(d.inSeconds % 60).toString().padLeft(2, '0')}';
 
+  /// Detalle corto para el aviso: "leer 0:05 · separar 0:50 · guardar 0:10".
+  String get detail =>
+      [for (final e in steps.entries) '${e.key} ${format(e.value)}']
+          .join(' · ');
+
   @override
   String toString() => [
     for (final e in steps.entries) '${e.key} ${format(e.value)}',
@@ -297,15 +302,17 @@ class KaraokeController extends Notifier<KaraokeState> {
         onProgress: (p) => progress(0.05 + p * 0.85),
       );
       lap('separar');
-      await _channel.invokeMethod('encode', {
-        'input': vozWav,
-        'output': '${dir.path}/voz.m4a',
-      });
-      progress(0.95);
-      await _channel.invokeMethod('encode', {
-        'input': musicaWav,
-        'output': '${dir.path}/musica.m4a',
-      });
+      // La voz y la música se guardan a la vez (dos hilos en Kotlin).
+      await Future.wait([
+        _channel.invokeMethod('encode', {
+          'input': vozWav,
+          'output': '${dir.path}/voz.m4a',
+        }),
+        _channel.invokeMethod('encode', {
+          'input': musicaWav,
+          'output': '${dir.path}/musica.m4a',
+        }),
+      ]);
       lap('guardar');
       lastPrepare = KaraokeTimes(times);
       debugPrint('Karaoke ${t.key}: $lastPrepare (hilos: $_threads)');

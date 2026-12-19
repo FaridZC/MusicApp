@@ -178,7 +178,8 @@ Future<void> openKaraoke(
     showAppMessage(
       took == null
           ? '¡Karaoke listo! 🎤'
-          : '¡Karaoke listo en ${KaraokeTimes.format(took.total)}! 🎤',
+          : '¡Karaoke listo en ${KaraokeTimes.format(took.total)}! 🎤 '
+                '(${took.detail})',
     );
   }
   try {

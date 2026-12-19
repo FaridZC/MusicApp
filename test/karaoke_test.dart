@@ -111,5 +111,6 @@ void main() {
       t.toString(),
       'leer 0:04 · separar 1:15 · guardar 0:09 · total 1:28',
     );
+    expect(t.detail, 'leer 0:04 · separar 1:15 · guardar 0:09');
   });
 }
