@@ -27,8 +27,7 @@ import 'update_sheet.dart';
 /// Opciones de Ajustes que se abren en un panel (ventana en el celular,
 /// panel derecho en la tablet).
 enum _Panel {
-  tema('Tema', Icons.auto_awesome_rounded),
-  apariencia('Apariencia', Icons.contrast_rounded),
+  tema('Tema y apariencia', Icons.auto_awesome_rounded),
   color('Color', Icons.palette_rounded),
   icono('Ícono de la app', Icons.apps_rounded),
   notificaciones('Notificaciones', Icons.notifications_rounded);
@@ -139,8 +138,10 @@ class _SettingsList extends ConsumerWidget {
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
-    final palette = ref.watch(themeControllerProvider);
     final look = ref.watch(appearanceProvider);
+    final palette = look.neonOn
+        ? ref.watch(neonPaletteProvider)
+        : ref.watch(themeControllerProvider);
     final user = AppConfig.hasSupabase ? ref.watch(currentUserProvider) : null;
     final social = ref.watch(socialRepositoryProvider) != null;
     final version = ref.watch(installedVersionProvider).value;
@@ -152,12 +153,17 @@ class _SettingsList extends ConsumerWidget {
       ThemeMode.light => 'Claro',
       ThemeMode.dark => 'Oscuro',
     };
-    final themeName = !look.glass
+    final styleName = !look.glass
         ? 'Clásico'
-        : look.reduceTransparency
-        ? 'Cristal · Sin transparencia'
+        : look.neonOn
+        ? 'Neón'
         : 'Cristal';
-    final appearanceName = look.pureBlack ? '$modeName · Negro puro' : modeName;
+    // Un resumen: estilo y modo (Neón siempre es oscuro).
+    final themeName = [
+      styleName,
+      if (!look.neonOn) modeName,
+      if (look.pureBlack && look.effectiveMode != ThemeMode.light) 'Negro puro',
+    ].join(' · ');
 
     _SettingsRow row(
       _Panel panel,
@@ -179,7 +185,6 @@ class _SettingsList extends ConsumerWidget {
         ? _Group(
             children: [
               row(_Panel.tema, const Color(0xFF8B5CF6), themeName),
-              row(_Panel.apariencia, const Color(0xFF475569), appearanceName),
               row(_Panel.color, palette.accent, palette.name),
               if (AppIconController.supported)
                 row(_Panel.icono, const Color(0xFF0EA5E9), icon.name),
@@ -191,31 +196,30 @@ class _SettingsList extends ConsumerWidget {
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
                   Expanded(
+                    flex: 3,
                     child: _PreviewTile(
                       key: const ValueKey('ajustes-tema'),
-                      title: 'Tema',
+                      title: 'Tema y apariencia',
                       subtitle: themeName,
-                      preview: _ThemePreview(glass: look.glass),
+                      preview: _ThemePreview(
+                        glass: look.glass,
+                        neon: look.neonOn,
+                        mode: look.effectiveMode,
+                      ),
                       onTap: () => onOpen(_Panel.tema),
                     ),
                   ),
                   const SizedBox(width: 10),
                   Expanded(
-                    child: _PreviewTile(
-                      key: const ValueKey('ajustes-apariencia'),
-                      title: 'Apariencia',
-                      subtitle: modeName,
-                      preview: _AppearancePreview(mode: look.mode),
-                      onTap: () => onOpen(_Panel.apariencia),
-                    ),
-                  ),
-                  const SizedBox(width: 10),
-                  Expanded(
+                    flex: 2,
                     child: _PreviewTile(
                       key: const ValueKey('ajustes-color'),
                       title: 'Color',
                       subtitle: palette.name,
-                      preview: _ColorPreview(current: palette),
+                      preview: _ColorPreview(
+                        current: palette,
+                        options: look.neonOn ? neonPalettes : appPalettes,
+                      ),
                       onTap: () => onOpen(_Panel.color),
                     ),
                   ),
@@ -670,89 +674,87 @@ class _PreviewTile extends StatelessWidget {
   }
 }
 
-/// Mini pantalla con una barra de abajo: sólida o de vidrio.
+/// Mini pantalla con una barra de abajo: sólida, de vidrio o neón, clara u
+/// oscura según lo elegido.
 class _ThemePreview extends StatelessWidget {
-  const _ThemePreview({required this.glass});
+  const _ThemePreview({
+    required this.glass,
+    required this.neon,
+    required this.mode,
+  });
   final bool glass;
-
-  @override
-  Widget build(BuildContext context) {
-    final scheme = Theme.of(context).colorScheme;
-    return DecoratedBox(
-      decoration: BoxDecoration(
-        gradient: LinearGradient(
-          begin: Alignment.topLeft,
-          end: Alignment.bottomRight,
-          colors: glass
-              ? [scheme.primary.withValues(alpha: 0.7), scheme.surface]
-              : [scheme.surfaceContainerHighest, scheme.surface],
-        ),
-      ),
-      child: Align(
-        alignment: Alignment.bottomCenter,
-        child: Container(
-          height: 16,
-          margin: const EdgeInsets.all(8),
-          decoration: BoxDecoration(
-            borderRadius: BorderRadius.circular(8),
-            color: glass
-                ? Colors.white.withValues(alpha: 0.22)
-                : scheme.surfaceContainer,
-            border: glass
-                ? Border.all(color: Colors.white.withValues(alpha: 0.5))
-                : null,
-          ),
-        ),
-      ),
-    );
-  }
-}
-
-/// Mitad clara y mitad oscura, con sol y luna.
-class _AppearancePreview extends StatelessWidget {
-  const _AppearancePreview({required this.mode});
+  final bool neon;
   final ThemeMode mode;
 
   @override
   Widget build(BuildContext context) {
     final scheme = Theme.of(context).colorScheme;
-    Widget half(Color bg, IconData icon, Color fg, bool on) => Expanded(
-      child: ColoredBox(
-        color: bg,
-        child: Icon(icon, color: on ? scheme.primary : fg, size: 20),
-      ),
-    );
-    return Row(
-      crossAxisAlignment: CrossAxisAlignment.stretch,
-      children: [
-        half(
-          const Color(0xFFF4F1FB),
-          Icons.light_mode_rounded,
-          Colors.black45,
-          mode == ThemeMode.light,
+    final rim = neon ? scheme.primary : Colors.white.withValues(alpha: 0.5);
+    Widget screen({required bool dark}) {
+      final bg = dark ? const Color(0xFF111018) : const Color(0xFFF1EEF8);
+      return DecoratedBox(
+        decoration: BoxDecoration(
+          color: bg,
+          gradient: glass
+              ? LinearGradient(
+                  begin: Alignment.topLeft,
+                  end: Alignment.bottomRight,
+                  colors: neon
+                      ? [scheme.primary.withValues(alpha: 0.45), bg, bg]
+                      : [scheme.primary.withValues(alpha: 0.7), bg],
+                )
+              : null,
         ),
-        half(
-          const Color(0xFF111111),
-          Icons.dark_mode_rounded,
-          Colors.white54,
-          mode == ThemeMode.dark,
+        child: Align(
+          alignment: Alignment.bottomCenter,
+          child: Container(
+            height: 16,
+            margin: const EdgeInsets.all(8),
+            decoration: BoxDecoration(
+              borderRadius: BorderRadius.circular(8),
+              color: glass
+                  ? Colors.white.withValues(alpha: dark ? 0.12 : 0.3)
+                  : (dark ? const Color(0xFF26232F) : const Color(0xFFDCD6EA)),
+              border: glass ? Border.all(color: rim) : null,
+              boxShadow: neon
+                  ? [
+                      BoxShadow(
+                        color: scheme.primary.withValues(alpha: 0.6),
+                        blurRadius: 8,
+                      ),
+                    ]
+                  : null,
+            ),
+          ),
         ),
-      ],
-    );
+      );
+    }
+
+    if (mode == ThemeMode.system) {
+      return Row(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          Expanded(child: screen(dark: false)),
+          Expanded(child: screen(dark: true)),
+        ],
+      );
+    }
+    return screen(dark: mode == ThemeMode.dark);
   }
 }
 
 /// Círculos con los colores de las paletas; el elegido, marcado.
 class _ColorPreview extends StatelessWidget {
-  const _ColorPreview({required this.current});
+  const _ColorPreview({required this.current, required this.options});
   final AppPalette current;
+  final List<AppPalette> options;
 
   @override
   Widget build(BuildContext context) {
     final scheme = Theme.of(context).colorScheme;
     final shown = [
       current,
-      ...appPalettes.where((p) => p.id != current.id),
+      ...options.where((p) => p.id != current.id),
     ].take(6).toList();
     return ColoredBox(
       color: scheme.onSurface.withValues(alpha: 0.05),
@@ -768,7 +770,7 @@ class _ColorPreview extends StatelessWidget {
               Container(
                 decoration: BoxDecoration(
                   shape: BoxShape.circle,
-                  color: p.accent,
+                  color: p.accentFor(Theme.of(context).brightness),
                   border: p.id == current.id
                       ? Border.all(color: scheme.onSurface, width: 2)
                       : null,
@@ -797,12 +799,13 @@ void _showPanel(BuildContext context, _Panel panel) => showAppSheet<void>(
 /// Lo de adentro de cada opción (igual en la ventana y en el panel).
 Widget _panelBody(_Panel panel, {required bool wide}) => switch (panel) {
   _Panel.tema => _ThemePanel(wide: wide),
-  _Panel.apariencia => const _AppearancePanel(),
   _Panel.color => const _ColorPanel(),
   _Panel.icono => _IconPanel(wide: wide),
   _Panel.notificaciones => const _NotificationsPanel(),
 };
 
+/// Tema y apariencia en una sola ventana: estilo (Clásico, Cristal o Neón),
+/// modo (Sistema, Claro u Oscuro) y opciones.
 class _ThemePanel extends ConsumerWidget {
   const _ThemePanel({required this.wide});
   final bool wide;
@@ -811,50 +814,114 @@ class _ThemePanel extends ConsumerWidget {
   Widget build(BuildContext context, WidgetRef ref) {
     final look = ref.watch(appearanceProvider);
     final appearance = ref.read(appearanceProvider.notifier);
+    final text = Theme.of(context).textTheme;
+    final scheme = Theme.of(context).colorScheme;
+
+    Widget label(String t) => Padding(
+      padding: const EdgeInsets.fromLTRB(20, 16, 20, 8),
+      child: Text(
+        t.toUpperCase(),
+        style: text.labelMedium?.copyWith(
+          letterSpacing: 1.2,
+          fontWeight: FontWeight.w700,
+          color: scheme.onSurfaceVariant,
+        ),
+      ),
+    );
+
+    Widget style(
+      String key,
+      String name, {
+      required bool glass,
+      bool neon = false,
+    }) => Expanded(
+      child: _StyleTile(
+        key: ValueKey('estilo-$key'),
+        label: name,
+        glass: glass,
+        neon: neon ? ref.watch(neonPaletteProvider).accent : null,
+        selected: look.glass == glass && look.neonOn == neon,
+        tall: wide,
+        onTap: () => appearance.setStyle(glass: glass, neon: neon),
+      ),
+    );
+
     return Column(
       mainAxisSize: MainAxisSize.min,
+      crossAxisAlignment: CrossAxisAlignment.start,
       children: [
+        label('Estilo'),
         Padding(
-          padding: const EdgeInsets.fromLTRB(16, 0, 16, 8),
+          padding: const EdgeInsets.symmetric(horizontal: 16),
           child: ConstrainedBox(
-            constraints: const BoxConstraints(maxWidth: 560),
+            constraints: const BoxConstraints(maxWidth: 620),
             child: Row(
               children: [
-                Expanded(
-                  child: _StyleTile(
-                    key: const ValueKey('estilo-clasico'),
-                    label: 'Clásico',
-                    glass: false,
-                    selected: !look.glass,
-                    tall: wide,
-                    onTap: () => appearance.setGlass(false),
-                  ),
-                ),
-                const SizedBox(width: 12),
-                Expanded(
-                  child: _StyleTile(
-                    key: const ValueKey('estilo-cristal'),
-                    label: 'Cristal',
-                    glass: true,
-                    selected: look.glass,
-                    tall: wide,
-                    onTap: () => appearance.setGlass(true),
-                  ),
-                ),
+                style('clasico', 'Clásico', glass: false),
+                const SizedBox(width: 10),
+                style('cristal', 'Cristal', glass: true),
+                const SizedBox(width: 10),
+                style('neon', 'Neón', glass: true, neon: true),
               ],
             ),
           ),
         ),
+        label('Modo'),
+        Padding(
+          padding: const EdgeInsets.symmetric(horizontal: 16),
+          child: SegmentedButton<ThemeMode>(
+            segments: const [
+              ButtonSegment(
+                value: ThemeMode.system,
+                label: Text('Sistema'),
+                icon: Icon(Icons.brightness_auto),
+              ),
+              ButtonSegment(
+                value: ThemeMode.light,
+                label: Text('Claro'),
+                icon: Icon(Icons.light_mode_outlined),
+              ),
+              ButtonSegment(
+                value: ThemeMode.dark,
+                label: Text('Oscuro'),
+                icon: Icon(Icons.dark_mode_outlined),
+              ),
+            ],
+            selected: {look.effectiveMode},
+            onSelectionChanged: look.neonOn
+                ? null
+                : (v) => appearance.setMode(v.first),
+          ),
+        ),
+        if (look.neonOn)
+          Padding(
+            padding: const EdgeInsets.fromLTRB(20, 8, 20, 0),
+            child: Text(
+              'Neón siempre es oscuro: el brillo no se ve sobre fondo claro.',
+              style: text.bodySmall?.copyWith(color: scheme.onSurfaceVariant),
+            ),
+          ),
+        label('Opciones'),
         SwitchListTile(
           contentPadding: const EdgeInsets.symmetric(horizontal: 20),
-          title: const Text('Reducir transparencia'),
+          title: const Text('Negro puro (OLED)'),
           subtitle: const Text(
-            'Cambia el vidrio por un color sólido. Úsalo si la app va '
-            'lenta.',
+            'En modo oscuro, el fondo es totalmente negro para ahorrar batería.',
           ),
-          value: look.reduceTransparency,
-          onChanged: look.glass ? appearance.setReduceTransparency : null,
+          value: look.pureBlack,
+          onChanged: appearance.setPureBlack,
         ),
+        if (look.glass)
+          SwitchListTile(
+            contentPadding: const EdgeInsets.symmetric(horizontal: 20),
+            title: const Text('Reducir transparencia'),
+            subtitle: const Text(
+              'Cambia el vidrio por un color sólido. Úsalo si la app va '
+              'lenta.',
+            ),
+            value: look.reduceTransparency,
+            onChanged: appearance.setReduceTransparency,
+          ),
       ],
     );
   }
@@ -870,10 +937,14 @@ class _StyleTile extends StatelessWidget {
     required this.selected,
     required this.onTap,
     this.tall = false,
+    this.neon,
   });
 
   final String label;
   final bool glass;
+
+  /// Color neón de la vista previa de Neón (null en Clásico y Cristal).
+  final Color? neon;
   final bool selected;
   final VoidCallback onTap;
 
@@ -883,13 +954,20 @@ class _StyleTile extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final scheme = Theme.of(context).colorScheme;
-    final rim = Colors.white.withValues(alpha: 0.5);
+    final neon = this.neon;
+    final rim = neon ?? Colors.white.withValues(alpha: 0.5);
     BoxDecoration piece(double radius) => BoxDecoration(
       borderRadius: BorderRadius.circular(radius),
-      color: glass
+      // Opaco: el brillo se ve solo alrededor, no a través.
+      color: neon != null
+          ? const Color(0xFF0B0D14)
+          : glass
           ? Colors.white.withValues(alpha: 0.22)
           : scheme.surfaceContainerHighest,
       border: glass ? Border.all(color: rim) : null,
+      boxShadow: neon != null
+          ? [BoxShadow(color: neon.withValues(alpha: 0.55), blurRadius: 8)]
+          : null,
     );
     return InkWell(
       onTap: onTap,
@@ -907,7 +985,16 @@ class _StyleTile extends StatelessWidget {
                 width: selected ? 3 : 1,
               ),
               color: glass ? null : scheme.surface,
-              gradient: glass
+              gradient: neon != null
+                  ? RadialGradient(
+                      center: const Alignment(-0.9, -0.9),
+                      radius: 1.3,
+                      colors: [
+                        neon.withValues(alpha: 0.45),
+                        const Color(0xFF07060C),
+                      ],
+                    )
+                  : glass
                   ? LinearGradient(
                       begin: Alignment.topLeft,
                       end: Alignment.bottomRight,
@@ -959,61 +1046,16 @@ class _StyleTile extends StatelessWidget {
   }
 }
 
-class _AppearancePanel extends ConsumerWidget {
-  const _AppearancePanel();
-
-  @override
-  Widget build(BuildContext context, WidgetRef ref) {
-    final look = ref.watch(appearanceProvider);
-    final appearance = ref.read(appearanceProvider.notifier);
-    return Column(
-      mainAxisSize: MainAxisSize.min,
-      crossAxisAlignment: CrossAxisAlignment.start,
-      children: [
-        Padding(
-          padding: const EdgeInsets.symmetric(horizontal: 16),
-          child: SegmentedButton<ThemeMode>(
-            segments: const [
-              ButtonSegment(
-                value: ThemeMode.system,
-                label: Text('Sistema'),
-                icon: Icon(Icons.brightness_auto),
-              ),
-              ButtonSegment(
-                value: ThemeMode.light,
-                label: Text('Claro'),
-                icon: Icon(Icons.light_mode_outlined),
-              ),
-              ButtonSegment(
-                value: ThemeMode.dark,
-                label: Text('Oscuro'),
-                icon: Icon(Icons.dark_mode_outlined),
-              ),
-            ],
-            selected: {look.mode},
-            onSelectionChanged: (v) => appearance.setMode(v.first),
-          ),
-        ),
-        SwitchListTile(
-          contentPadding: const EdgeInsets.symmetric(horizontal: 20),
-          title: const Text('Negro puro (OLED)'),
-          subtitle: const Text(
-            'En modo oscuro, el fondo es totalmente negro para ahorrar batería.',
-          ),
-          value: look.pureBlack,
-          onChanged: appearance.setPureBlack,
-        ),
-      ],
-    );
-  }
-}
-
 class _ColorPanel extends ConsumerWidget {
   const _ColorPanel();
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
-    final current = ref.watch(themeControllerProvider);
+    // Con Neón se eligen los 6 colores neón (aparte del color normal).
+    final neon = ref.watch(appearanceProvider).neonOn;
+    final current = neon
+        ? ref.watch(neonPaletteProvider)
+        : ref.watch(themeControllerProvider);
     return Padding(
       padding: const EdgeInsets.fromLTRB(16, 0, 16, 8),
       child: Wrap(
@@ -1021,11 +1063,14 @@ class _ColorPanel extends ConsumerWidget {
         runSpacing: 12,
         alignment: WrapAlignment.center,
         children: [
-          for (final p in appPalettes)
+          for (final p in neon ? neonPalettes : appPalettes)
             _PaletteTile(
+              key: ValueKey('color-${p.id}'),
               palette: p,
               selected: p.id == current.id,
-              onTap: () => ref.read(themeControllerProvider.notifier).select(p),
+              onTap: () => neon
+                  ? ref.read(neonPaletteProvider.notifier).select(p)
+                  : ref.read(themeControllerProvider.notifier).select(p),
             ),
         ],
       ),
@@ -1180,6 +1225,7 @@ class _NotificationsPanel extends ConsumerWidget {
 
 class _PaletteTile extends StatelessWidget {
   const _PaletteTile({
+    super.key,
     required this.palette,
     required this.selected,
     required this.onTap,

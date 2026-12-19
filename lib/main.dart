@@ -93,11 +93,14 @@ class _MusicAppState extends ConsumerState<MusicApp> {
       ..watch(accountSyncProvider)
       ..watch(nowPlayingSyncProvider)
       ..watch(pushSyncProvider);
-    final palette = ref.watch(themeControllerProvider);
     final look = ref.watch(appearanceProvider);
+    final palette = look.neonOn
+        ? ref.watch(neonPaletteProvider)
+        : ref.watch(themeControllerProvider);
     final glass = GlassTheme(
       enabled: look.glass,
       reduceTransparency: look.reduceTransparency,
+      neon: look.neonOn,
     );
     return MaterialApp.router(
       title: 'Veyra',
@@ -109,7 +112,7 @@ class _MusicAppState extends ConsumerState<MusicApp> {
         pureBlack: look.pureBlack,
         glass: glass,
       ),
-      themeMode: look.mode,
+      themeMode: look.effectiveMode,
       // En Cristal, fondo degradado detrás de todas las pantallas.
       builder: (context, child) => GlassBackdrop(child: child!),
       routerConfig: ref.watch(routerProvider),

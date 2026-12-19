@@ -46,15 +46,15 @@ void main() {
 
     await tester.tap(find.byTooltip('Ajustes').first);
     await tester.pumpAndSettle();
-    expect(find.text('Acid Olive'), findsOneWidget); // paleta actual
+    expect(find.text('Violeta'), findsOneWidget); // paleta actual
     await tester.tap(find.text('Color'));
     await tester.pumpAndSettle();
 
-    await tester.tap(find.text('Coral'));
+    await tester.tap(find.text('Menta'));
     await tester.pumpAndSettle();
 
     final prefs = await SharedPreferences.getInstance();
-    expect(prefs.getString('palette_id'), 'coral');
+    expect(prefs.getString('palette_id'), 'menta');
   });
 
   testWidgets('crear una lista desde Biblioteca', (tester) async {
@@ -185,6 +185,56 @@ void main() {
     expect(opacityOf(art), 0);
   });
 
+  testWidgets('la portada se esconde en el chat aunque se haya abierto el '
+      'reproductor', (tester) async {
+    await tester.pumpWidget(app());
+    await tester.pumpAndSettle();
+    final container = ProviderScope.containerOf(
+      tester.element(find.byType(MusicApp)),
+    );
+    final player = container.read(playerProvider.notifier);
+    await player.playTracks([track('a')]);
+    await tester.pumpAndSettle();
+
+    // Abrir y cerrar el reproductor completo (el resorte no termina justo
+    // en 0).
+    await tester.tap(find.byType(MiniPlayer));
+    await tester.pumpAndSettle();
+    player.collapse();
+    await tester.pumpAndSettle();
+
+    container.read(routerProvider).go('/social/mensajes/abc');
+    await tester.pumpAndSettle();
+    final art = find.byWidgetPredicate(
+      (w) => w.runtimeType.toString() == '_AlbumArt',
+    );
+    final opacity = tester
+        .widgetList<AnimatedOpacity>(
+          find.ancestor(of: art, matching: find.byType(AnimatedOpacity)),
+        )
+        .first
+        .opacity;
+    expect(opacity, 0);
+  });
+
+  testWidgets('el corazón del reproductor completo agrega a Favoritos', (
+    tester,
+  ) async {
+    await tester.pumpWidget(app());
+    await tester.pumpAndSettle();
+    final container = ProviderScope.containerOf(
+      tester.element(find.byType(MusicApp)),
+    );
+    await container.read(playerProvider.notifier).playTracks([track('a')]);
+    await tester.pumpAndSettle();
+    await tester.tap(find.byType(MiniPlayer));
+    await tester.pumpAndSettle();
+
+    await tester.tap(find.byTooltip('Agregar a Favoritos').hitTestable().last);
+    await tester.pumpAndSettle();
+    expect(container.read(isFavoriteProvider(track('a'))).value, isTrue);
+  });
+
   testWidgets('deslizar el mini reproductor hacia abajo lo cierra', (
     tester,
   ) async {
@@ -223,6 +273,27 @@ void main() {
     expect(container.read(recentSearchesProvider), ['canc']);
   });
 
+  testWidgets('tablet acostada: con el teclado Buscar no queda vacío', (
+    tester,
+  ) async {
+    tester.view.physicalSize = const Size(1280 * 2, 960 * 2);
+    tester.view.devicePixelRatio = 2;
+    addTearDown(tester.view.reset);
+    await tester.pumpWidget(app());
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Buscar'));
+    await tester.pumpAndSettle();
+
+    // Teclado de media pantalla: la lista ocupa lo que queda arriba (antes se
+    // restaba dos veces y no quedaba nada).
+    tester.view.viewInsets = const FakeViewPadding(bottom: 480 * 2);
+    await tester.pumpAndSettle();
+    final list = tester.getRect(find.byType(ListView).last);
+    expect(list.bottom, closeTo(480, 1));
+    expect(list.height, greaterThan(300));
+    expect(find.byType(TextField).hitTestable(), findsOneWidget);
+  });
+
   testWidgets('el menú de una canción sale centrado y encima de la barra', (
     tester,
   ) async {
@@ -256,17 +327,19 @@ void main() {
 
     await tester.tap(find.byTooltip('Ajustes').first);
     await tester.pumpAndSettle();
-    await tester.tap(find.text('Apariencia'));
+    await tester.tap(find.text('Tema y apariencia'));
     await tester.pumpAndSettle();
     await tester.tap(find.text('Oscuro'));
     await tester.pumpAndSettle();
     await tester.tap(find.text('Negro puro (OLED)'));
     await tester.pumpAndSettle();
 
-    final theme = Theme.of(tester.element(find.text('Apariencia').first));
+    final theme = Theme.of(
+      tester.element(find.text('Tema y apariencia').first),
+    );
     expect(theme.brightness, Brightness.dark);
     expect(theme.scaffoldBackgroundColor, const Color(0xFF000000));
-    expect(theme.colorScheme.primary, const Color(0xFFB5C96A));
+    expect(theme.colorScheme.primary, appPalettes.first.accent);
 
     final prefs = await SharedPreferences.getInstance();
     expect(prefs.getString('theme_mode'), 'dark');
@@ -310,7 +383,7 @@ void main() {
 
     await tester.tap(find.byTooltip('Ajustes').first);
     await tester.pumpAndSettle();
-    await tester.tap(find.text('Tema'));
+    await tester.tap(find.text('Tema y apariencia'));
     await tester.pumpAndSettle();
     await tester.tap(find.byKey(const ValueKey('estilo-cristal')));
     await tester.pumpAndSettle();
@@ -319,7 +392,9 @@ void main() {
     expect(prefs.getBool('ui_glass'), isTrue);
     // La ventana de Ajustes ya es de vidrio y desenfoca lo de atrás.
     expect(find.byType(BackdropFilter), findsWidgets);
-    final glass = GlassTheme.of(tester.element(find.text('Tema').first));
+    final glass = GlassTheme.of(
+      tester.element(find.text('Tema y apariencia').first),
+    );
     expect(glass.enabled, isTrue);
 
     // Reducir transparencia: sin desenfoque.
@@ -363,5 +438,74 @@ void main() {
     await tester.tap(find.byTooltip('Siguiente').last);
     await tester.pumpAndSettle();
     expect(container.read(playerProvider).current, track('b'));
+  });
+
+  test('los colores viejos guardados pasan al más parecido', () {
+    expect(appPalettes.length, 6);
+    expect(paletteById('lavanda').id, 'violeta');
+    expect(paletteById('oceano').id, 'azul');
+    expect(paletteById('coral').id, 'naranja');
+    expect(paletteById('acid_olive').id, 'menta');
+    expect(paletteById('menta').id, 'menta');
+    expect(paletteById(null).id, 'violeta');
+    expect(neonPalettes.length, 6);
+    expect(neonPaletteById('nada').id, 'neon_laser');
+  });
+
+  test('en modo claro el fondo lleva color (no casi blanco)', () {
+    for (final p in appPalettes) {
+      final bg = p.toTheme(Brightness.light).colorScheme.surface;
+      // Más oscuro que el blanco casi puro de antes (#F5F3FA).
+      expect(bg.computeLuminance(), lessThan(0.86), reason: p.name);
+    }
+  });
+
+  testWidgets('tema Neón: solo con Cristal, siempre oscuro y con su color', (
+    tester,
+  ) async {
+    await tester.pumpWidget(app());
+    await tester.pumpAndSettle();
+
+    await tester.tap(find.byTooltip('Ajustes').first);
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Tema y apariencia'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Claro'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const ValueKey('estilo-neon')));
+    await tester.pumpAndSettle();
+
+    final prefs = await SharedPreferences.getInstance();
+    expect(prefs.getBool('ui_glass'), isTrue);
+    expect(prefs.getBool('ui_neon'), isTrue);
+    var theme = Theme.of(tester.element(find.text('Tema y apariencia').first));
+    expect(theme.brightness, Brightness.dark); // aunque se eligió Claro
+    expect(theme.extension<GlassTheme>()!.neon, isTrue);
+    expect(theme.colorScheme.primary, neonPalettes.first.accent);
+    expect(find.textContaining('Neón siempre es oscuro'), findsOneWidget);
+
+    // El color se elige entre los neón, sin tocar el color normal.
+    await tester.tap(find.byTooltip('Cerrar').last);
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Color'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const ValueKey('color-neon_plasma')));
+    await tester.pumpAndSettle();
+    expect(prefs.getString('neon_palette_id'), 'neon_plasma');
+    expect(prefs.getString('palette_id'), isNull);
+    theme = Theme.of(tester.element(find.text('Color').first));
+    expect(theme.colorScheme.primary, neonPalettes[4].accent);
+
+    // Volver a Clásico: vuelve el modo claro y el color normal.
+    await tester.tap(find.byTooltip('Cerrar').last);
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Tema y apariencia'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const ValueKey('estilo-clasico')));
+    await tester.pumpAndSettle();
+    theme = Theme.of(tester.element(find.text('Tema y apariencia').first));
+    expect(theme.brightness, Brightness.light);
+    expect(theme.extension<GlassTheme>()!.neon, isFalse);
+    expect(theme.colorScheme.primary, appPalettes.first.lightAccent);
   });
 }

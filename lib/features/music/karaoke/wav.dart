@@ -62,11 +62,14 @@ class WavReader {
   /// Lee [count] muestras por canal desde [start], separadas por canal y
   /// en el rango [-1, 1].
   Future<List<Float32List>> read(int start, int count) async {
-    final n = (frames - start).clamp(0, count);
+    // Con frames = 0 la cabecera aún no tiene el tamaño (el archivo está
+    // creciendo): se lee lo que haya.
+    final max = frames > 0 ? (frames - start).clamp(0, count) : count;
     await _file.setPosition(_dataStart + start * 2 * channels);
-    final bytes = await _file.read(n * 2 * channels);
+    final bytes = await _file.read(max * 2 * channels);
+    final n = bytes.length ~/ (2 * channels);
     final pcm = Int16List.sublistView(
-      Uint8List.fromList(bytes),
+      Uint8List.fromList(bytes.sublist(0, n * 2 * channels)),
     ); // copia alineada
     final out = List.generate(channels, (_) => Float32List(n));
     for (var i = 0; i < n; i++) {
@@ -76,6 +79,11 @@ class WavReader {
     }
     return out;
   }
+
+  /// Muestras por canal escritas hasta ahora (el archivo puede estar
+  /// creciendo: lo escribe Kotlin mientras se separa).
+  Future<int> available() async =>
+      (await _file.length() - _dataStart) ~/ (2 * channels);
 
   Future<void> close() => _file.close();
 }

@@ -3,6 +3,7 @@ import 'package:go_router/go_router.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../../../core/messenger.dart';
+import '../../../core/theme/appearance_controller.dart';
 import '../../../core/theme/theme_controller.dart';
 import '../../music/data/music_source.dart';
 import '../../music/player/player_controller.dart';
@@ -173,7 +174,9 @@ class _CreatePostScreenState extends ConsumerState<CreatePostScreen> {
 
     // Editor a pantalla completa, siempre oscuro (como el de Instagram),
     // con los colores de la paleta elegida.
-    final palette = ref.watch(themeControllerProvider);
+    final palette = ref.watch(appearanceProvider).neonOn
+        ? ref.watch(neonPaletteProvider)
+        : ref.watch(themeControllerProvider);
     return Theme(
       data: palette.toTheme(Brightness.dark, pureBlack: true),
       child: PopScope(

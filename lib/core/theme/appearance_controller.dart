@@ -10,6 +10,7 @@ class Appearance {
     this.pureBlack = false,
     this.glass = false,
     this.reduceTransparency = false,
+    this.neon = false,
   });
   final ThemeMode mode;
   final bool pureBlack;
@@ -20,16 +21,28 @@ class Appearance {
   /// En Cristal, cambia el vidrio por un color sólido (sin desenfoque).
   final bool reduceTransparency;
 
+  /// Tema Neón: Cristal con fondo casi negro y brillos de color. Solo vale
+  /// con [glass]; siempre en oscuro.
+  final bool neon;
+
+  /// Neón de verdad activo (necesita Cristal).
+  bool get neonOn => glass && neon;
+
+  /// Modo efectivo: Neón siempre es oscuro.
+  ThemeMode get effectiveMode => neonOn ? ThemeMode.dark : mode;
+
   Appearance copyWith({
     ThemeMode? mode,
     bool? pureBlack,
     bool? glass,
     bool? reduceTransparency,
+    bool? neon,
   }) => Appearance(
     mode: mode ?? this.mode,
     pureBlack: pureBlack ?? this.pureBlack,
     glass: glass ?? this.glass,
     reduceTransparency: reduceTransparency ?? this.reduceTransparency,
+    neon: neon ?? this.neon,
   );
 }
 
@@ -38,6 +51,7 @@ class AppearanceController extends Notifier<Appearance> {
   static const _blackKey = 'pure_black';
   static const _glassKey = 'ui_glass';
   static const _reduceKey = 'reduce_transparency';
+  static const _neonKey = 'ui_neon';
 
   @override
   Appearance build() {
@@ -55,6 +69,7 @@ class AppearanceController extends Notifier<Appearance> {
       pureBlack: prefs.getBool(_blackKey) ?? false,
       glass: prefs.getBool(_glassKey) ?? false,
       reduceTransparency: prefs.getBool(_reduceKey) ?? false,
+      neon: prefs.getBool(_neonKey) ?? false,
     );
   }
 
@@ -74,6 +89,7 @@ class AppearanceController extends Notifier<Appearance> {
     await prefs.setBool(_blackKey, value.pureBlack);
     await prefs.setBool(_glassKey, value.glass);
     await prefs.setBool(_reduceKey, value.reduceTransparency);
+    await prefs.setBool(_neonKey, value.neon);
   }
 
   Future<void> setPureBlack(bool value) async {
@@ -84,6 +100,14 @@ class AppearanceController extends Notifier<Appearance> {
   Future<void> setGlass(bool value) async {
     state = state.copyWith(glass: value);
     await (await SharedPreferences.getInstance()).setBool(_glassKey, value);
+  }
+
+  /// Estilo en una sola elección: Clásico, Cristal o Neón (Cristal + neón).
+  Future<void> setStyle({required bool glass, required bool neon}) async {
+    state = state.copyWith(glass: glass, neon: glass && neon);
+    final prefs = await SharedPreferences.getInstance();
+    await prefs.setBool(_glassKey, glass);
+    await prefs.setBool(_neonKey, glass && neon);
   }
 
   Future<void> setReduceTransparency(bool value) async {
