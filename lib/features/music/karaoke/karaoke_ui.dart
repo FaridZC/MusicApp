@@ -9,6 +9,7 @@ import '../../../shared/app_sheet.dart';
 import '../../../shared/glass.dart';
 import '../data/download_repository.dart';
 import '../data/music_source.dart';
+import '../player/player_controller.dart';
 import 'karaoke_controller.dart';
 
 /// Botón de micrófono flotante (en la letra), como en Apple Music. Muestra
@@ -101,7 +102,14 @@ class _KaraokeBarState extends ConsumerState<KaraokeBar> {
                   divisions: 10,
                   onChanged: k.mixing
                       ? null
-                      : (v) => setState(() => _dragging = v),
+                      : (v) {
+                          setState(() => _dragging = v);
+                          // Voz en vivo: se oye mientras arrastras.
+                          final karaoke = ref.read(karaokeProvider.notifier);
+                          if (karaoke.liveVoice) {
+                            unawaited(karaoke.setVoice(v, save: false));
+                          }
+                        },
                   onChangeEnd: (v) async {
                     setState(() => _dragging = null);
                     try {
@@ -161,7 +169,17 @@ Future<void> openKaraoke(
       _showError('No se pudo preparar el karaoke', e);
       return;
     }
-    showAppMessage('¡Karaoke listo! 🎤');
+    final took = karaoke.lastPrepare;
+    // Si mientras tanto cambiaste de canción, no se enciende en otra.
+    if (ref.read(playerProvider).current?.key != track.key) {
+      showAppMessage('Karaoke listo para «${track.title}» 🎤');
+      return;
+    }
+    showAppMessage(
+      took == null
+          ? '¡Karaoke listo! 🎤'
+          : '¡Karaoke listo en ${KaraokeTimes.format(took.total)}! 🎤',
+    );
   }
   try {
     await karaoke.enable(track);

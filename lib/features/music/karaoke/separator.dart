@@ -249,25 +249,35 @@ Future<void> separateFile(
       final last = start + take >= reader.frames;
       final keepEnd = last ? v.first.length : v.first.length - outOverlap;
 
+      // Funde la cola anterior con el inicio de este trozo, en el mismo
+      // arreglo (sin copias ni listas intermedias).
       List<Float32List> blend(List<Float32List> cur, List<Float32List>? tail) {
         if (tail == null) return cur;
         final fade = min(tail.first.length, cur.first.length);
-        return [
-          for (var c = 0; c < cur.length; c++)
-            (Float32List.fromList(cur[c])..setAll(0, [
-              for (var i = 0; i < fade; i++)
-                tail[min(c, tail.length - 1)][i] * (1 - i / fade) +
-                    cur[c][i] * (i / fade),
-            ])),
-        ];
+        for (var c = 0; c < cur.length; c++) {
+          final t = tail[min(c, tail.length - 1)];
+          final x = cur[c];
+          for (var i = 0; i < fade; i++) {
+            final k = i / fade;
+            x[i] = t[i] * (1 - k) + x[i] * k;
+          }
+        }
+        return cur;
       }
 
+      // Las colas se copian antes de fundir (el fundido cambia el arreglo).
+      final nextV = last ? null : [for (final c in v) c.sublist(keepEnd)];
+      final nextM = last ? null : [for (final c in m) c.sublist(keepEnd)];
       final bv = blend(v, tailV);
       final bm = blend(m, tailM);
-      await vocals.write([for (final c in bv) c.sublist(0, max(0, keepEnd))]);
-      await music.write([for (final c in bm) c.sublist(0, max(0, keepEnd))]);
-      tailV = last ? null : [for (final c in v) c.sublist(keepEnd)];
-      tailM = last ? null : [for (final c in m) c.sublist(keepEnd)];
+      await vocals.write([
+        for (final c in bv) Float32List.sublistView(c, 0, max(0, keepEnd)),
+      ]);
+      await music.write([
+        for (final c in bm) Float32List.sublistView(c, 0, max(0, keepEnd)),
+      ]);
+      tailV = nextV;
+      tailM = nextM;
       start += last ? take : chunk;
       onProgress?.call(min(1, start / reader.frames));
     }
