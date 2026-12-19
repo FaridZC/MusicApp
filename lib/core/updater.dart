@@ -1,10 +1,12 @@
 import 'dart:convert';
+import 'dart:io';
 
 import 'package:flutter/foundation.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:http/http.dart' as http;
 import 'package:ota_update/ota_update.dart';
 import 'package:package_info_plus/package_info_plus.dart';
+import 'package:path_provider/path_provider.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 /// Repositorio público donde GitHub Actions publica cada APK e IPA ("build-N").
@@ -276,6 +278,8 @@ class Updater {
   /// pequeño, como máximo una vez al día.
   Future<StartupUpdate?> checkOnStart() async {
     if (!updatesSupported) return null;
+    // La app ya se abrió con la versión nueva: los APK bajados sobran.
+    await removeDownloadedApks();
     final prefs = await SharedPreferences.getInstance();
     try {
       final last = prefs.getInt(_lastCheckKey) ?? 0;
@@ -295,10 +299,26 @@ class Updater {
   }
 
   /// Descarga el APK y abre el instalador de Android.
-  Stream<OtaEvent> install(AppRelease release) => OtaUpdate().execute(
-    release.fileUrl,
-    destinationFilename: 'music-app-${release.build}.apk',
-  );
+  Stream<OtaEvent> install(AppRelease release) async* {
+    await removeDownloadedApks();
+    yield* OtaUpdate().execute(
+      release.fileUrl,
+      destinationFilename: 'music-app-${release.build}.apk',
+    );
+  }
+
+  /// Borra los APK que ota_update dejó en `files/ota_update` (unos 130 MB
+  /// cada uno). El paquete nunca los borra, y como cada versión tiene otro
+  /// nombre, se iban sumando en "Otros datos" con cada actualización.
+  static Future<void> removeDownloadedApks() async {
+    if (kIsWeb || !Platform.isAndroid) return;
+    try {
+      final dir = Directory(
+        '${(await getApplicationSupportDirectory()).path}/ota_update',
+      );
+      if (await dir.exists()) await dir.delete(recursive: true);
+    } catch (_) {}
+  }
 
   static const _lastCheckKey = 'updates.lastCheck';
 
