@@ -153,3 +153,55 @@ jobs:
           files: |
             music-app.apk
             music-app.ipa
+
+      # La versión de prueba de la rama fusionada ya no hace falta.
+      - name: Borrar la versión de prueba del PR
+        env:
+          GH_TOKEN: ${{ github.token }}
+          COMMIT_MESSAGE: ${{ github.event.head_commit.message }}
+        run: |
+          pr=$(printf '%s' "$COMMIT_MESSAGE" | sed -n 's/^Merge pull request #\([0-9]*\).*/\1/p' | head -1)
+          [ -n "$pr" ] || exit 0
+          branch=$(gh api "repos/${{ github.repository }}/pulls/$pr" --jq .head.ref) || exit 0
+          gh release delete "prueba-${branch//\//-}" --cleanup-tag --yes --repo "${{ github.repository }}" || true
+
+  # En las ramas de prueba (claude/…), publica la APK y la IPA como una
+  # versión de prueba "prueba-<rama>" en Releases: se bajan sin .zip y
+  # mucho más rápido que desde "Artifacts". Se reemplaza en cada compilación.
+  # "Buscar actualizaciones" no la ve: solo mira las "build-N".
+  preview:
+    needs: [build, ios]
+    if: always() && startsWith(github.ref, 'refs/heads/claude/') && needs.build.result == 'success'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/download-artifact@v6
+        with:
+          name: music-app-apk
+
+      - uses: actions/download-artifact@v6
+        if: needs.ios.result == 'success'
+        with:
+          name: music-app-ipa
+
+      - name: Borrar la versión de prueba anterior
+        id: tag
+        env:
+          GH_TOKEN: ${{ github.token }}
+          BRANCH: ${{ github.ref_name }}
+        run: |
+          tag="prueba-${BRANCH//\//-}"
+          echo "tag=$tag" >> "$GITHUB_OUTPUT"
+          gh release delete "$tag" --cleanup-tag --yes --repo "${{ github.repository }}" || true
+
+      - name: Publicar versión de prueba
+        uses: softprops/action-gh-release@v3
+        with:
+          tag_name: ${{ steps.tag.outputs.tag }}
+          target_commitish: ${{ github.sha }}
+          name: Prueba ${{ github.ref_name }} (compilación ${{ github.run_number }})
+          body: Versión de prueba, no es una actualización. Se reemplaza en cada compilación de la rama.
+          prerelease: true
+          make_latest: false
+          files: |
+            music-app.apk
+            music-app.ipa
