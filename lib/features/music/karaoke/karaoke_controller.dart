@@ -287,10 +287,22 @@ class KaraokeController extends Notifier<KaraokeState> {
     }
 
     try {
-      await _channel.invokeMethod('decode', {'input': local, 'output': wav});
-      lap('leer');
-      progress(0.05);
-      await separateInBackground(
+      // Se lee (Kotlin) y se separa (Dart) a la vez: la separación va
+      // tomando lo que ya está leído.
+      await deleteQuietly('$wav.done');
+      await File(wav).writeAsBytes(const []);
+      var readTime = Duration.zero;
+      final reading = _channel
+          .invokeMethod('decode', {'input': local, 'output': wav})
+          .then((_) => readTime = clock.elapsed);
+      // Si la lectura falla, Kotlin borra el WAV y la separación se corta;
+      // el error de verdad es el de la lectura.
+      Object? readError;
+      reading.catchError((Object e) {
+        readError = e;
+        return Duration.zero;
+      });
+      final separating = separateInBackground(
         SeparationJob(
           input: wav,
           vocalsOut: vozWav,
@@ -298,10 +310,22 @@ class KaraokeController extends Notifier<KaraokeState> {
           vocalsModel: '$model/vocals.fp16.onnx',
           accompanimentModel: '$model/accompaniment.fp16.onnx',
           threads: _threads,
+          growing: true,
+          expectedSeconds: t.duration?.inSeconds,
         ),
-        onProgress: (p) => progress(0.05 + p * 0.85),
+        onProgress: (p) => progress(p * 0.9),
       );
+      try {
+        await separating;
+      } catch (_) {
+        if (readError != null) throw readError!;
+        rethrow;
+      }
+      await reading;
+      // "leer" = hasta que Kotlin terminó; "separar" = lo que siguió después.
+      times['leer'] = readTime;
       lap('separar');
+      times['separar'] = times['separar']! - readTime;
       // La voz y la música se guardan a la vez (dos hilos en Kotlin).
       await Future.wait([
         _channel.invokeMethod('encode', {
@@ -322,7 +346,7 @@ class KaraokeController extends Notifier<KaraokeState> {
       rethrow;
     } finally {
       state = state.copyWith(preparing: {...state.preparing}..remove(t.key));
-      for (final f in [wav, vozWav, musicaWav]) {
+      for (final f in [wav, '$wav.done', vozWav, musicaWav]) {
         await deleteQuietly(f);
       }
     }

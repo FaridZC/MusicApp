@@ -42,7 +42,11 @@ object KaraokeBridge {
                 return@setMethodCallHandler
             }
             val work: (() -> Unit)? = when (call.method) {
-                "decode" -> { { decodeToWav(input, output) } }
+                "decode" -> { {
+                    decodeToWav(input, output)
+                    // Aviso de "terminó de leer" para la separación en Dart.
+                    File("$output.done").writeText("ok")
+                } }
                 "encode" -> { { encodeWavToM4a(input, output) } }
                 else -> null
             }
@@ -91,6 +95,8 @@ object KaraokeBridge {
         var inputDone = false
         var outputDone = false
         val channel = out.channel
+        var headerWritten = false
+        File("$output.done").delete()
         try {
             // Se alimenta al decodificador todo lo que acepte y se saca todo
             // lo que tenga listo, sin esperas fijas: antes cada vuelta podía
@@ -121,6 +127,13 @@ object KaraokeBridge {
                         channels = f.getInteger(MediaFormat.KEY_CHANNEL_COUNT)
                     } else if (o >= 0) {
                         if (info.size > 0) {
+                            if (!headerWritten) {
+                                // Cabecera ya con frecuencia y canales: la
+                                // separación (Dart) empieza mientras tanto.
+                                out.seek(0)
+                                out.write(wavHeader(rate, channels, 0))
+                                headerWritten = true
+                            }
                             val buf = codec.getOutputBuffer(o)!!
                             buf.position(info.offset)
                             buf.limit(info.offset + info.size)
@@ -136,6 +149,7 @@ object KaraokeBridge {
             }
             out.seek(0)
             out.write(wavHeader(rate, channels, dataBytes))
+            out.fd.sync()
         } finally {
             out.close()
             codec.stop()

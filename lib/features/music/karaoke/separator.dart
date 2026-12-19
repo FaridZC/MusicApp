@@ -186,7 +186,17 @@ class SeparationJob {
     required this.accompanimentModel,
     this.library = 'libsherpa-onnx-c-api.so',
     this.threads = 2,
+    this.growing = false,
+    this.expectedSeconds,
   });
+
+  /// [input] todavía se está escribiendo (Kotlin lo decodifica a la vez):
+  /// se separa lo que ya está y se espera el resto. Termina cuando aparece
+  /// `<input>.done`; si el archivo desaparece, la lectura falló.
+  final bool growing;
+
+  /// Duración aproximada de la canción, para el avance mientras se lee.
+  final int? expectedSeconds;
 
   /// WAV de 16 bits de la canción original.
   final String input;
@@ -211,7 +221,30 @@ Future<void> separateFile(
   SeparationJob job, {
   void Function(double progress)? onProgress,
 }) async {
-  final reader = await WavReader.open(job.input);
+  final reader = job.growing
+      ? await _openGrowing(job.input)
+      : await WavReader.open(job.input);
+  // Total de muestras: se sabe al terminar de leer (enseguida si no crece).
+  int? total = job.growing ? null : reader.frames;
+  final done = File('${job.input}.done');
+
+  /// Espera hasta que haya [want] muestras escritas (o se termine de leer)
+  /// y devuelve hasta dónde se puede leer.
+  Future<int> readyUpTo(int want) async {
+    while (true) {
+      if (total != null) return min(want, total!);
+      if (await done.exists()) {
+        total = await reader.available();
+        continue;
+      }
+      if (!await File(job.input).exists()) {
+        throw StateError('No se pudo leer la canción');
+      }
+      if (await reader.available() >= want) return want;
+      await Future<void>.delayed(const Duration(milliseconds: 150));
+    }
+  }
+
   final spleeter = Spleeter.load(
     vocalsModel: job.vocalsModel,
     accompanimentModel: job.accompanimentModel,
@@ -229,8 +262,11 @@ Future<void> separateFile(
     List<Float32List>? tailV;
     List<Float32List>? tailM;
     var start = 0;
-    while (start < reader.frames) {
-      final take = min(chunk + overlap, reader.frames - start);
+    final guess = (job.expectedSeconds ?? 0) * rate;
+    while (true) {
+      final end = await readyUpTo(start + chunk + overlap);
+      final take = end - start;
+      if (take <= 0) break;
       final data = await reader.read(start, take);
       final (v, m, outRate) = spleeter.process(data, rate);
       vocals ??= await WavWriter.create(
@@ -246,7 +282,7 @@ Future<void> separateFile(
       // Equivalencias en la frecuencia de salida.
       final ratio = outRate / rate;
       final outOverlap = (overlap * ratio).round();
-      final last = start + take >= reader.frames;
+      final last = total != null && start + take >= total!;
       final keepEnd = last ? v.first.length : v.first.length - outOverlap;
 
       // Funde la cola anterior con el inicio de este trozo, en el mismo
@@ -279,13 +315,33 @@ Future<void> separateFile(
       tailV = nextV;
       tailM = nextM;
       start += last ? take : chunk;
-      onProgress?.call(min(1, start / reader.frames));
+      final of = total ?? max(guess, start + chunk);
+      onProgress?.call(min(1, start / of));
+      if (last) break;
     }
   } finally {
     spleeter.dispose();
     await reader.close();
     await vocals?.close();
     await music?.close();
+  }
+}
+
+/// Abre un WAV que Kotlin está escribiendo: espera a que tenga cabecera.
+Future<WavReader> _openGrowing(String path) async {
+  while (true) {
+    if (!await File(path).exists()) {
+      throw StateError('No se pudo leer la canción');
+    }
+    if (await File(path).length() >= 44) {
+      try {
+        return await WavReader.open(path);
+      } on FormatException {
+        // Todavía sin cabecera: Kotlin la escribe con el primer audio.
+        if (await File('$path.done').exists()) rethrow;
+      }
+    }
+    await Future<void>.delayed(const Duration(milliseconds: 100));
   }
 }
 
