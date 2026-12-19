@@ -12,8 +12,10 @@ import 'package:path_provider/path_provider.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 import '../data/download_repository.dart';
+import '../data/music_providers.dart';
 import '../data/music_source.dart';
 import '../player/player_controller.dart';
+import 'live_voice.dart';
 import 'separator.dart';
 
 /// Modelo de IA (Spleeter, 2 pistas: voz y música) de sherpa-onnx.
@@ -86,6 +88,28 @@ class KaraokeState {
   );
 }
 
+/// Cuánto tardó cada paso de la última preparación.
+class KaraokeTimes {
+  const KaraokeTimes(this.steps);
+  final Map<String, Duration> steps;
+
+  Duration get total => steps.values.fold(Duration.zero, (a, b) => a + b);
+
+  static String format(Duration d) =>
+      '${d.inMinutes}:${(d.inSeconds % 60).toString().padLeft(2, '0')}';
+
+  /// Detalle corto para el aviso: "leer 0:05 · separar 0:50 · guardar 0:10".
+  String get detail =>
+      [for (final e in steps.entries) '${e.key} ${format(e.value)}']
+          .join(' · ');
+
+  @override
+  String toString() => [
+    for (final e in steps.entries) '${e.key} ${format(e.value)}',
+    'total ${format(total)}',
+  ].join(' · ');
+}
+
 /// Nombre de carpeta de una canción (sin caracteres raros).
 String karaokeKey(Track t) => t.key.replaceAll(RegExp(r'[^\w-]'), '_');
 
@@ -103,9 +127,20 @@ class KaraokeController extends Notifier<KaraokeState> {
   static const _warnedKey = 'karaoke.aviso';
   static const _voiceKey = 'karaoke.voz';
 
-  /// Mezcla que suena ahora (archivo en caché).
+  /// Mezcla armada en caché (solo si la voz en vivo no se pudo usar).
   String? _mixPath;
   var _mixCount = 0;
+
+  /// Archivo que suena en el reproductor con el karaoke encendido: la
+  /// música sola (voz en vivo) o la mezcla de reserva.
+  String? _playPath;
+
+  /// Voz en vivo: el volumen cambia al instante.
+  LiveVoice? _live;
+
+  /// Hilos para la IA: 4 en celulares de 6 núcleos o más (la mayoría), 2 en
+  /// los demás.
+  static int get _threads => Platform.numberOfProcessors >= 6 ? 4 : 2;
 
   @override
   KaraokeState build() {
@@ -173,7 +208,7 @@ class KaraokeController extends Notifier<KaraokeState> {
   }
 
   /// El archivo que debe sonar para [t] (la mezcla del karaoke) o null.
-  String? fileFor(Track t) => state.activeKey == t.key ? _mixPath : null;
+  String? fileFor(Track t) => state.activeKey == t.key ? _playPath : null;
 
   /// Qué impide usar el karaoke con [t], o null si se puede.
   KaraokeBlock? blockFor(Track t) {
@@ -244,35 +279,74 @@ class KaraokeController extends Notifier<KaraokeState> {
       state = state.copyWith(preparing: {...state.preparing, t.key: p});
     }
 
+    final clock = Stopwatch()..start();
+    final times = <String, Duration>{};
+    void lap(String name) {
+      times[name] = clock.elapsed;
+      clock.reset();
+    }
+
     try {
-      await _channel.invokeMethod('decode', {'input': local, 'output': wav});
-      progress(0.05);
-      await separateInBackground(
+      // Se lee (Kotlin) y se separa (Dart) a la vez: la separación va
+      // tomando lo que ya está leído.
+      await deleteQuietly('$wav.done');
+      await File(wav).writeAsBytes(const []);
+      var readTime = Duration.zero;
+      final reading = _channel
+          .invokeMethod('decode', {'input': local, 'output': wav})
+          .then((_) => readTime = clock.elapsed);
+      // Si la lectura falla, Kotlin borra el WAV y la separación se corta;
+      // el error de verdad es el de la lectura.
+      Object? readError;
+      reading.catchError((Object e) {
+        readError = e;
+        return Duration.zero;
+      });
+      final separating = separateInBackground(
         SeparationJob(
           input: wav,
           vocalsOut: vozWav,
           musicOut: musicaWav,
           vocalsModel: '$model/vocals.fp16.onnx',
           accompanimentModel: '$model/accompaniment.fp16.onnx',
+          threads: _threads,
+          growing: true,
+          expectedSeconds: t.duration?.inSeconds,
         ),
-        onProgress: (p) => progress(0.05 + p * 0.85),
+        onProgress: (p) => progress(p * 0.9),
       );
-      await _channel.invokeMethod('encode', {
-        'input': vozWav,
-        'output': '${dir.path}/voz.m4a',
-      });
-      progress(0.95);
-      await _channel.invokeMethod('encode', {
-        'input': musicaWav,
-        'output': '${dir.path}/musica.m4a',
-      });
+      try {
+        await separating;
+      } catch (_) {
+        if (readError != null) throw readError!;
+        rethrow;
+      }
+      await reading;
+      // "leer" = hasta que Kotlin terminó; "separar" = lo que siguió después.
+      times['leer'] = readTime;
+      lap('separar');
+      times['separar'] = times['separar']! - readTime;
+      // La voz y la música se guardan a la vez (dos hilos en Kotlin).
+      await Future.wait([
+        _channel.invokeMethod('encode', {
+          'input': vozWav,
+          'output': '${dir.path}/voz.m4a',
+        }),
+        _channel.invokeMethod('encode', {
+          'input': musicaWav,
+          'output': '${dir.path}/musica.m4a',
+        }),
+      ]);
+      lap('guardar');
+      lastPrepare = KaraokeTimes(times);
+      debugPrint('Karaoke ${t.key}: $lastPrepare (hilos: $_threads)');
       state = state.copyWith(ready: {...state.ready, key});
     } catch (_) {
       await dir.delete(recursive: true).catchError((_) => dir);
       rethrow;
     } finally {
       state = state.copyWith(preparing: {...state.preparing}..remove(t.key));
-      for (final f in [wav, vozWav, musicaWav]) {
+      for (final f in [wav, '$wav.done', vozWav, musicaWav]) {
         await deleteQuietly(f);
       }
     }
@@ -316,11 +390,32 @@ class KaraokeController extends Notifier<KaraokeState> {
     await deleteQuietly(path);
   }
 
-  /// Enciende el karaoke en la canción que suena.
+  /// Tiempos de la última preparación (para saber qué tarda más).
+  KaraokeTimes? lastPrepare;
+
+  /// Enciende el karaoke en la canción que suena: la música sola en el
+  /// reproductor y la voz en vivo encima. Si la voz en vivo falla, arma la
+  /// mezcla como antes.
   Future<void> enable(Track t) async {
     state = state.copyWith(mixing: true);
     try {
+      final dir = await _trackDir(t);
+      final main = ref.read(backgroundAudioProvider)?.player;
+      if (main != null) {
+        _playPath = '${dir.path}/musica.m4a';
+        state = state.copyWith(activeKey: () => t.key);
+        await ref.read(playerProvider.notifier).reloadCurrent();
+        try {
+          final live = _live ??= LiveVoice(main);
+          await live.start('${dir.path}/voz.m4a', state.voice);
+          return;
+        } catch (e) {
+          debugPrint('Karaoke: sin voz en vivo ($e), se arma la mezcla');
+          await _stopLive();
+        }
+      }
       await _mix(t, state.voice);
+      _playPath = _mixPath;
       state = state.copyWith(activeKey: () => t.key);
       await ref.read(playerProvider.notifier).reloadCurrent();
     } finally {
@@ -328,30 +423,52 @@ class KaraokeController extends Notifier<KaraokeState> {
     }
   }
 
-  /// Cambia el volumen de la voz (vuelve a armar la mezcla).
-  Future<void> setVoice(double voice) async {
+  /// Cambia el volumen de la voz. Con la voz en vivo se oye al instante
+  /// (sirve mientras se arrastra el control); con la mezcla de reserva la
+  /// vuelve a armar. [save] lo guarda para la próxima vez.
+  Future<void> setVoice(double voice, {bool save = true}) async {
     state = state.copyWith(voice: voice);
-    unawaited(
-      SharedPreferences.getInstance().then(
-        (p) => p.setDouble(_voiceKey, voice),
-      ),
-    );
+    if (save) {
+      unawaited(
+        SharedPreferences.getInstance().then(
+          (p) => p.setDouble(_voiceKey, voice),
+        ),
+      );
+    }
     final key = state.activeKey;
     final current = ref.read(playerProvider).current;
     if (key == null || current == null || current.key != key) return;
+    final live = _live;
+    if (live != null && live.running) {
+      await live.setVolume(voice);
+      return;
+    }
+    if (!save) return; // Mezcla de reserva: solo al soltar el control.
     state = state.copyWith(mixing: true);
     try {
       await _mix(current, voice);
+      _playPath = _mixPath;
       await ref.read(playerProvider.notifier).reloadCurrent();
     } finally {
       state = state.copyWith(mixing: false);
     }
   }
 
+  /// La voz en vivo está sonando (el control cambia el volumen al instante).
+  bool get liveVoice => _live?.running ?? false;
+
+  Future<void> _stopLive() async {
+    final live = _live;
+    _live = null;
+    await live?.stop();
+  }
+
   /// Apaga el karaoke y vuelve a la canción original.
   Future<void> disable() async {
     if (state.activeKey == null) return;
     state = state.copyWith(activeKey: () => null);
+    await _stopLive();
+    _playPath = null;
     await ref.read(playerProvider.notifier).reloadCurrent();
     final old = _mixPath;
     _mixPath = null;
@@ -396,6 +513,8 @@ class KaraokeController extends Notifier<KaraokeState> {
   void onTrackChanged(Track? t) {
     if (state.activeKey != null && t?.key != state.activeKey) {
       state = state.copyWith(activeKey: () => null);
+      _playPath = null;
+      unawaited(_stopLive());
       final old = _mixPath;
       _mixPath = null;
       if (old != null) unawaited(_deleteLater(old));

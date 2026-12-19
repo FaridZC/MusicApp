@@ -24,9 +24,13 @@ import java.util.concurrent.Executors
  */
 object KaraokeBridge {
     private const val CHANNEL = "musicapp/karaoke"
-    private val executor = Executors.newSingleThreadExecutor { task ->
+    // Dos hilos: la voz y la música se guardan a la vez.
+    private val executor = Executors.newFixedThreadPool(2) { task ->
         Thread(task, "karaoke").apply { isDaemon = true }
     }
+
+    /** Cuánto se espera al códec cuando no hay nada listo (microsegundos). */
+    private const val WAIT_US = 2_000L
     private val main = Handler(Looper.getMainLooper())
 
     fun register(messenger: BinaryMessenger) {
@@ -38,7 +42,11 @@ object KaraokeBridge {
                 return@setMethodCallHandler
             }
             val work: (() -> Unit)? = when (call.method) {
-                "decode" -> { { decodeToWav(input, output) } }
+                "decode" -> { {
+                    decodeToWav(input, output)
+                    // Aviso de "terminó de leer" para la separación en Dart.
+                    File("$output.done").writeText("ok")
+                } }
                 "encode" -> { { encodeWavToM4a(input, output) } }
                 else -> null
             }
@@ -86,37 +94,50 @@ object KaraokeBridge {
         val info = MediaCodec.BufferInfo()
         var inputDone = false
         var outputDone = false
+        val channel = out.channel
+        var headerWritten = false
+        File("$output.done").delete()
         try {
+            // Se alimenta al decodificador todo lo que acepte y se saca todo
+            // lo que tenga listo, sin esperas fijas: antes cada vuelta podía
+            // perder 10 ms esperando, y una canción tiene miles de vueltas.
             while (!outputDone) {
-                if (!inputDone) {
-                    val i = codec.dequeueInputBuffer(10_000)
-                    if (i >= 0) {
-                        val buf = codec.getInputBuffer(i)!!
-                        val size = extractor.readSampleData(buf, 0)
-                        if (size < 0) {
-                            codec.queueInputBuffer(i, 0, 0, 0, MediaCodec.BUFFER_FLAG_END_OF_STREAM)
-                            inputDone = true
-                        } else {
-                            codec.queueInputBuffer(i, 0, size, extractor.sampleTime, 0)
-                            extractor.advance()
-                        }
+                var progressed = false
+                while (!inputDone) {
+                    val i = codec.dequeueInputBuffer(0)
+                    if (i < 0) break
+                    val buf = codec.getInputBuffer(i)!!
+                    val size = extractor.readSampleData(buf, 0)
+                    if (size < 0) {
+                        codec.queueInputBuffer(i, 0, 0, 0, MediaCodec.BUFFER_FLAG_END_OF_STREAM)
+                        inputDone = true
+                    } else {
+                        codec.queueInputBuffer(i, 0, size, extractor.sampleTime, 0)
+                        extractor.advance()
                     }
+                    progressed = true
                 }
-                val o = codec.dequeueOutputBuffer(info, 10_000)
-                when {
-                    o == MediaCodec.INFO_OUTPUT_FORMAT_CHANGED -> {
+                while (!outputDone) {
+                    val o = codec.dequeueOutputBuffer(info, if (progressed) 0 else WAIT_US)
+                    if (o == MediaCodec.INFO_TRY_AGAIN_LATER) break
+                    progressed = true
+                    if (o == MediaCodec.INFO_OUTPUT_FORMAT_CHANGED) {
                         val f = codec.outputFormat
                         rate = f.getInteger(MediaFormat.KEY_SAMPLE_RATE)
                         channels = f.getInteger(MediaFormat.KEY_CHANNEL_COUNT)
-                    }
-                    o >= 0 -> {
+                    } else if (o >= 0) {
                         if (info.size > 0) {
+                            if (!headerWritten) {
+                                // Cabecera ya con frecuencia y canales: la
+                                // separación (Dart) empieza mientras tanto.
+                                out.seek(0)
+                                out.write(wavHeader(rate, channels, 0))
+                                headerWritten = true
+                            }
                             val buf = codec.getOutputBuffer(o)!!
                             buf.position(info.offset)
                             buf.limit(info.offset + info.size)
-                            val bytes = ByteArray(info.size)
-                            buf.get(bytes)
-                            out.write(bytes)
+                            while (buf.hasRemaining()) channel.write(buf)
                             dataBytes += info.size
                         }
                         codec.releaseOutputBuffer(o, false)
@@ -128,6 +149,7 @@ object KaraokeBridge {
             }
             out.seek(0)
             out.write(wavHeader(rate, channels, dataBytes))
+            out.fd.sync()
         } finally {
             out.close()
             codec.stop()
@@ -161,35 +183,42 @@ object KaraokeBridge {
         var inputDone = false
         var outputDone = false
         val bytesPerFrame = 2L * channels
+        val input = wav.channel
         try {
+            // Igual que al leer: sin esperas fijas entre vueltas.
             while (!outputDone) {
-                if (!inputDone) {
-                    val i = codec.dequeueInputBuffer(10_000)
-                    if (i >= 0) {
-                        val buf = codec.getInputBuffer(i)!!
-                        buf.clear()
-                        val want = minOf(buf.capacity().toLong(), total - read)
-                            .let { it - it % bytesPerFrame }.toInt()
-                        val time = read / bytesPerFrame * 1_000_000L / rate
-                        if (want <= 0) {
-                            codec.queueInputBuffer(i, 0, 0, time, MediaCodec.BUFFER_FLAG_END_OF_STREAM)
-                            inputDone = true
-                        } else {
-                            val bytes = ByteArray(want)
-                            wav.readFully(bytes)
-                            buf.put(bytes)
-                            codec.queueInputBuffer(i, 0, want, time, 0)
-                            read += want
+                var progressed = false
+                while (!inputDone) {
+                    val i = codec.dequeueInputBuffer(0)
+                    if (i < 0) break
+                    val buf = codec.getInputBuffer(i)!!
+                    buf.clear()
+                    val want = minOf(buf.capacity().toLong(), total - read)
+                        .let { it - it % bytesPerFrame }.toInt()
+                    val time = read / bytesPerFrame * 1_000_000L / rate
+                    if (want <= 0) {
+                        codec.queueInputBuffer(i, 0, 0, time, MediaCodec.BUFFER_FLAG_END_OF_STREAM)
+                        inputDone = true
+                    } else {
+                        buf.limit(want)
+                        while (buf.hasRemaining()) {
+                            if (input.read(buf) < 0) break
                         }
+                        val got = buf.position()
+                        codec.queueInputBuffer(i, 0, got, time, 0)
+                        read += got
+                        if (got < want) read = total
                     }
+                    progressed = true
                 }
-                val o = codec.dequeueOutputBuffer(info, 10_000)
-                when {
-                    o == MediaCodec.INFO_OUTPUT_FORMAT_CHANGED -> {
+                while (!outputDone) {
+                    val o = codec.dequeueOutputBuffer(info, if (progressed) 0 else WAIT_US)
+                    if (o == MediaCodec.INFO_TRY_AGAIN_LATER) break
+                    progressed = true
+                    if (o == MediaCodec.INFO_OUTPUT_FORMAT_CHANGED) {
                         muxTrack = muxer.addTrack(codec.outputFormat)
                         muxer.start()
-                    }
-                    o >= 0 -> {
+                    } else if (o >= 0) {
                         val buf = codec.getOutputBuffer(o)!!
                         val config = info.flags and MediaCodec.BUFFER_FLAG_CODEC_CONFIG != 0
                         if (info.size > 0 && !config && muxTrack >= 0) {

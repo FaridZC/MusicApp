@@ -98,4 +98,19 @@ void main() {
   test('fuera de Android el karaoke no aparece', () {
     expect(KaraokeController.supported, isFalse);
   });
+
+  test('los tiempos de preparación se muestran en minutos', () {
+    const t = KaraokeTimes({
+      'leer': Duration(seconds: 4),
+      'separar': Duration(seconds: 75),
+      'guardar': Duration(seconds: 9),
+    });
+    expect(t.total, const Duration(seconds: 88));
+    expect(KaraokeTimes.format(t.total), '1:28');
+    expect(
+      t.toString(),
+      'leer 0:04 · separar 1:15 · guardar 0:09 · total 1:28',
+    );
+    expect(t.detail, 'leer 0:04 · separar 1:15 · guardar 0:09');
+  });
 }
