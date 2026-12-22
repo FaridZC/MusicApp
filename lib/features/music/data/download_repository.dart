@@ -7,6 +7,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:http/http.dart' as http;
 import 'package:path_provider/path_provider.dart';
 
+import '../../../core/tv.dart';
 import '../player/youtube_stream_source.dart';
 
 import '../../../core/messenger.dart';
@@ -194,10 +195,12 @@ class DownloadsState {
   List<Track> get tracks => [for (final d in items.values) d.track];
 }
 
-/// Descargas en Android y en iPhone/iPad (en la web y la computadora, no).
+/// Descargas en Android y en iPhone/iPad (en la web, la computadora y la TV,
+/// no).
 final downloadsSupportedProvider = Provider<bool>(
   (ref) =>
       !kIsWeb &&
+      !isTv &&
       (defaultTargetPlatform == TargetPlatform.android ||
           defaultTargetPlatform == TargetPlatform.iOS),
 );

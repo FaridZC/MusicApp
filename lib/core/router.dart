@@ -22,6 +22,7 @@ import '../features/social/presentation/social_widgets.dart';
 import '../features/social/presentation/story_viewer.dart';
 import '../shared/app_shell.dart';
 import 'config.dart';
+import 'tv.dart';
 
 const _musicTabs = [
   ShellDestination(Icons.home_outlined, Icons.home, 'Inicio'),
@@ -80,6 +81,11 @@ final routerProvider = Provider<GoRouter>((ref) {
     initialLocation: '/musica',
     refreshListenable: authRefresh,
     redirect: (context, state) {
+      // En la TV solo hay música.
+      if (isTv &&
+          RegExp(r'^/(social|crear|historias)').hasMatch(state.uri.path)) {
+        return '/musica';
+      }
       // Sin Supabase configurado se puede probar la app sin cuenta.
       if (!AppConfig.hasSupabase) {
         return state.matchedLocation == '/login' ? '/musica' : null;
@@ -123,7 +129,10 @@ final routerProvider = Provider<GoRouter>((ref) {
       ShellRoute(
         builder: (context, state, child) => PlayerHost(
           hasNavBar: _hasNavBar(state.uri.path),
-          hideMini: hidesMiniPlayer(state.uri.path),
+          // En la TV taparía lo seleccionado en Ajustes.
+          hideMini:
+              hidesMiniPlayer(state.uri.path) ||
+              (isTv && !_hasNavBar(state.uri.path)),
           child: child,
         ),
         routes: [

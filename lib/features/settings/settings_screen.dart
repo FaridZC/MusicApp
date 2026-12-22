@@ -2,6 +2,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 import 'package:material_ui/material_ui.dart';
 
+import '../../core/tv.dart';
 import '../../core/app_icon.dart';
 import '../../core/config.dart';
 import '../../core/messenger.dart';
@@ -911,7 +912,8 @@ class _ThemePanel extends ConsumerWidget {
           value: look.pureBlack,
           onChanged: appearance.setPureBlack,
         ),
-        if (look.glass)
+        // En la TV ya va siempre sin desenfoques.
+        if (look.glass && !isTv)
           SwitchListTile(
             contentPadding: const EdgeInsets.symmetric(horizontal: 20),
             title: const Text('Reducir transparencia'),

@@ -7,6 +7,7 @@ import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
 
+import '../../../core/tv.dart';
 import '../../../shared/app_sheet.dart';
 import '../../../shared/glass.dart';
 import '../../../shared/layout.dart';
@@ -89,6 +90,7 @@ class _PlayerHostState extends ConsumerState<PlayerHost>
   void dispose() {
     _open.removeListener(_syncFrosted);
     frostedSheets.value = false;
+    _playFocus.dispose();
     _open.dispose();
     _drop.dispose();
     super.dispose();
@@ -128,6 +130,23 @@ class _PlayerHostState extends ConsumerState<PlayerHost>
         });
   }
 
+  /// TV: al abrir el reproductor la selección va a Play; al cerrarlo vuelve
+  /// a donde estaba.
+  final _playFocus = FocusNode();
+  FocusNode? _before;
+
+  void _moveFocus(bool expanded) {
+    if (expanded) _before = FocusManager.instance.primaryFocus;
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted) return;
+      if (expanded) {
+        _playFocus.requestFocus();
+      } else if (_before?.context?.mounted ?? false) {
+        _before!.requestFocus();
+      }
+    });
+  }
+
   /// Cerrado (o casi): ahí el mini y su portada se ven o se esconden juntos.
   bool get _closed => _open.value < 0.01;
 
@@ -151,6 +170,7 @@ class _PlayerHostState extends ConsumerState<PlayerHost>
     ref.listen(playerProvider.select((s) => s.expanded), (_, expanded) {
       if (expanded) HapticFeedback.selectionClick();
       _settle(expanded);
+      if (isTv) _moveFocus(expanded);
     });
     final track = ref.watch(playerProvider.select((s) => s.current));
     final expanded = ref.watch(playerProvider.select((s) => s.expanded));
@@ -205,7 +225,8 @@ class _PlayerHostState extends ConsumerState<PlayerHost>
           if (landscape) {
             // Tablet acostada: portada grande a la izquierda.
             final side = min(
-              h - padding.vertical - 56 - 16 - 110,
+              // En la TV (540 puntos de alto) queda menos espacio.
+              h - padding.vertical - 56 - 16 - (isTv ? 126 : 110),
               (w - padding.horizontal) * 0.46,
             ).clamp(200.0, 640.0);
             final vh = video ? side * 9 / 16 : side;
@@ -248,7 +269,11 @@ class _PlayerHostState extends ConsumerState<PlayerHost>
               // La app de fondo se aleja y oscurece un poco al abrir.
               AnimatedBuilder(
                 animation: _open,
-                child: widget.child,
+                // TV: con el reproductor abierto, las flechas no salen de él.
+                child: ExcludeFocus(
+                  excluding: isTv && expanded,
+                  child: widget.child,
+                ),
                 builder: (context, child) {
                   final t = _open.value;
                   if (t == 0) return child!;
@@ -299,7 +324,10 @@ class _PlayerHostState extends ConsumerState<PlayerHost>
                         child: GestureDetector(
                           onVerticalDragUpdate: _miniDragUpdate,
                           onVerticalDragEnd: _miniDragEnd,
-                          child: MiniPlayer(artSpace: mini.width),
+                          child: ExcludeFocus(
+                            excluding: isTv,
+                            child: MiniPlayer(artSpace: mini.width),
+                          ),
                         ),
                       ),
                     ),
@@ -327,11 +355,15 @@ class _PlayerHostState extends ConsumerState<PlayerHost>
                     child: GestureDetector(
                       onVerticalDragUpdate: _dragUpdate,
                       onVerticalDragEnd: _dragEnd,
-                      child: FullPlayer(
-                        artHeight: landscape ? full.width : full.height,
-                        panelWidth: panelW,
-                        reveal: _open,
-                        sideArtWidth: sideArtWidth,
+                      child: ExcludeFocus(
+                        excluding: isTv && !expanded,
+                        child: FullPlayer(
+                          artHeight: landscape ? full.width : full.height,
+                          panelWidth: panelW,
+                          reveal: _open,
+                          sideArtWidth: sideArtWidth,
+                          playFocus: _playFocus,
+                        ),
                       ),
                     ),
                   ),
@@ -686,36 +718,42 @@ class MiniPlayer extends ConsumerWidget {
                   ],
                 ),
               ),
-              IconButton(
-                visualDensity: VisualDensity.compact,
-                tooltip: fav ? 'Quitar de Favoritos' : 'Agregar a Favoritos',
-                icon: Icon(
-                  fav ? Icons.favorite : Icons.favorite_border,
-                  color: fav ? scheme.primary : null,
+              // En la TV el mini solo informa: se maneja abriendo el
+              // reproductor completo desde la barra lateral.
+              if (!isTv) ...[
+                IconButton(
+                  visualDensity: VisualDensity.compact,
+                  tooltip: fav ? 'Quitar de Favoritos' : 'Agregar a Favoritos',
+                  icon: Icon(
+                    fav ? Icons.favorite : Icons.favorite_border,
+                    color: fav ? scheme.primary : null,
+                  ),
+                  onPressed: () =>
+                      ref.read(libraryActionsProvider).toggleFavorite(track),
                 ),
-                onPressed: () =>
-                    ref.read(libraryActionsProvider).toggleFavorite(track),
-              ),
-              IconButton(
-                tooltip: s.isPlaying ? 'Pausar' : 'Reproducir',
-                icon: Icon(
-                  s.isPlaying ? Icons.pause_rounded : Icons.play_arrow_rounded,
-                  size: 32,
+                IconButton(
+                  tooltip: s.isPlaying ? 'Pausar' : 'Reproducir',
+                  icon: Icon(
+                    s.isPlaying
+                        ? Icons.pause_rounded
+                        : Icons.play_arrow_rounded,
+                    size: 32,
+                  ),
+                  onPressed: player.togglePlay,
                 ),
-                onPressed: player.togglePlay,
-              ),
-              IconButton(
-                visualDensity: VisualDensity.compact,
-                tooltip: 'Siguiente',
-                icon: const Icon(Icons.skip_next_rounded),
-                onPressed: player.next,
-              ),
-              IconButton(
-                visualDensity: VisualDensity.compact,
-                tooltip: 'Cerrar reproductor',
-                icon: const Icon(Icons.close_rounded, size: 20),
-                onPressed: () => closePlayer(ref),
-              ),
+                IconButton(
+                  visualDensity: VisualDensity.compact,
+                  tooltip: 'Siguiente',
+                  icon: const Icon(Icons.skip_next_rounded),
+                  onPressed: player.next,
+                ),
+                IconButton(
+                  visualDensity: VisualDensity.compact,
+                  tooltip: 'Cerrar reproductor',
+                  icon: const Icon(Icons.close_rounded, size: 20),
+                  onPressed: () => closePlayer(ref),
+                ),
+              ],
               const SizedBox(width: 2),
             ],
           ),
@@ -771,7 +809,11 @@ class FullPlayer extends ConsumerWidget {
     required this.panelWidth,
     this.reveal = kAlwaysCompleteAnimation,
     this.sideArtWidth,
+    this.playFocus,
   });
+
+  /// Para seleccionar Play al abrir (TV).
+  final FocusNode? playFocus;
 
   /// Alto de la portada (o video), que se dibuja encima.
   final double artHeight;
@@ -882,7 +924,7 @@ class FullPlayer extends ConsumerWidget {
                     children: [
                       Text(
                         track.title,
-                        maxLines: 2,
+                        maxLines: isTv ? 1 : 2,
                         overflow: TextOverflow.ellipsis,
                         style: text.headlineSmall?.copyWith(
                           fontWeight: FontWeight.w800,
@@ -994,6 +1036,7 @@ class FullPlayer extends ConsumerWidget {
                 onPressed: player.previous,
               ),
               _PlayButton(
+                focusNode: playFocus,
                 glow: accent,
                 tooltip: s.isPlaying ? 'Pausar' : 'Reproducir',
                 iconSize: 44,
@@ -1147,7 +1190,7 @@ class FullPlayer extends ConsumerWidget {
                               mainAxisSize: MainAxisSize.min,
                               children: [
                                 SizedBox(
-                                  height: artHeight * 0.8,
+                                  height: isTv ? 290 : artHeight * 0.8,
                                   child: controls,
                                 ),
                                 const SizedBox(height: 16),
@@ -1322,7 +1365,9 @@ class _PlayButton extends StatelessWidget {
     required this.padding,
     required this.icon,
     required this.onPressed,
+    this.focusNode,
   });
+  final FocusNode? focusNode;
   final Color glow;
   final String tooltip;
   final double iconSize;
@@ -1335,6 +1380,7 @@ class _PlayButton extends StatelessWidget {
     // En Clásico, el botón relleno del color del tema de siempre.
     if (!GlassTheme.of(context).enabled) {
       return IconButton.filled(
+        focusNode: focusNode,
         tooltip: tooltip,
         iconSize: iconSize,
         padding: padding,
@@ -1360,6 +1406,7 @@ class _PlayButton extends StatelessWidget {
           size: 76,
           iconSize: iconSize,
           strong: true,
+          focusNode: focusNode,
           icon: icon,
           onPressed: onPressed,
         ),
@@ -1382,7 +1429,10 @@ class _PlayerButton extends StatelessWidget {
     this.strong = false,
     this.bare = false,
     this.tint,
+    this.focusNode,
   });
+
+  final FocusNode? focusNode;
 
   final Widget icon;
   final VoidCallback? onPressed;
@@ -1450,6 +1500,7 @@ class _PlayerButton extends StatelessWidget {
           child: Material(
             type: MaterialType.transparency,
             child: InkWell(
+              focusNode: focusNode,
               customBorder: const CircleBorder(),
               onTap: onPressed,
               child: Center(
@@ -1492,7 +1543,16 @@ class _FirmTapState extends State<_FirmTap> {
   bool _pressed = false;
 
   @override
-  Widget build(BuildContext context) => Tooltip(
+  Widget build(BuildContext context) => isTv
+      // Con el control remoto: un botón normal, que se puede seleccionar.
+      ? IconButton(
+          tooltip: widget.tooltip,
+          icon: widget.child,
+          onPressed: widget.onTap,
+        )
+      : _touch(context);
+
+  Widget _touch(BuildContext context) => Tooltip(
     message: widget.tooltip,
     child: Semantics(
       button: true,
@@ -1551,6 +1611,25 @@ class _ProgressBarState extends State<_ProgressBar> {
   /// Valor mientras se arrastra (null = sigue a la canción).
   double? _drag;
 
+  /// TV: con la barra seleccionada, izquierda y derecha saltan 10 segundos.
+  Widget _tvSeek(Widget child) => !isTv
+      ? child
+      : Focus(
+          onKeyEvent: (_, event) {
+            final step = switch (event.logicalKey) {
+              LogicalKeyboardKey.arrowLeft => -10000.0,
+              LogicalKeyboardKey.arrowRight => 10000.0,
+              _ => null,
+            };
+            if (step == null) return KeyEventResult.ignored;
+            if (event is! KeyUpEvent) {
+              widget.onSeek((widget.value + step).clamp(0.0, widget.max));
+            }
+            return KeyEventResult.handled;
+          },
+          child: child,
+        );
+
   double _valueAt(Offset local, double width) =>
       (local.dx / width).clamp(0.0, 1.0) * widget.max;
 
@@ -1570,44 +1649,46 @@ class _ProgressBarState extends State<_ProgressBar> {
         return Semantics(
           slider: true,
           value: '${(fraction * 100).round()} %',
-          child: GestureDetector(
-            behavior: HitTestBehavior.opaque,
-            onHorizontalDragStart: (d) =>
-                setState(() => _drag = _valueAt(d.localPosition, width)),
-            onHorizontalDragUpdate: (d) =>
-                setState(() => _drag = _valueAt(d.localPosition, width)),
-            onHorizontalDragEnd: (_) {
-              final v = _drag;
-              setState(() => _drag = null);
-              if (v != null) widget.onSeek(v);
-            },
-            onHorizontalDragCancel: () => setState(() => _drag = null),
-            onTapUp: (d) => widget.onSeek(_valueAt(d.localPosition, width)),
-            child: SizedBox(
-              height: 28,
-              child: Center(
-                child: AnimatedContainer(
-                  duration: const Duration(milliseconds: 160),
-                  height: active ? 12 : 7,
-                  decoration: BoxDecoration(
-                    color: color.withValues(alpha: 0.22),
-                    borderRadius: BorderRadius.circular(8),
-                    boxShadow: neon
-                        ? [
-                            BoxShadow(
-                              color: color.withValues(alpha: 0.45),
-                              blurRadius: 10,
-                            ),
-                          ]
-                        : null,
-                  ),
-                  clipBehavior: Clip.antiAlias,
-                  alignment: Alignment.centerLeft,
-                  child: FractionallySizedBox(
-                    widthFactor: fraction,
-                    heightFactor: 1,
-                    child: ColoredBox(
-                      color: color.withValues(alpha: active ? 0.95 : 0.8),
+          child: _tvSeek(
+            GestureDetector(
+              behavior: HitTestBehavior.opaque,
+              onHorizontalDragStart: (d) =>
+                  setState(() => _drag = _valueAt(d.localPosition, width)),
+              onHorizontalDragUpdate: (d) =>
+                  setState(() => _drag = _valueAt(d.localPosition, width)),
+              onHorizontalDragEnd: (_) {
+                final v = _drag;
+                setState(() => _drag = null);
+                if (v != null) widget.onSeek(v);
+              },
+              onHorizontalDragCancel: () => setState(() => _drag = null),
+              onTapUp: (d) => widget.onSeek(_valueAt(d.localPosition, width)),
+              child: SizedBox(
+                height: 28,
+                child: Center(
+                  child: AnimatedContainer(
+                    duration: const Duration(milliseconds: 160),
+                    height: active ? 12 : 7,
+                    decoration: BoxDecoration(
+                      color: color.withValues(alpha: 0.22),
+                      borderRadius: BorderRadius.circular(8),
+                      boxShadow: neon
+                          ? [
+                              BoxShadow(
+                                color: color.withValues(alpha: 0.45),
+                                blurRadius: 10,
+                              ),
+                            ]
+                          : null,
+                    ),
+                    clipBehavior: Clip.antiAlias,
+                    alignment: Alignment.centerLeft,
+                    child: FractionallySizedBox(
+                      widthFactor: fraction,
+                      heightFactor: 1,
+                      child: ColoredBox(
+                        color: color.withValues(alpha: active ? 0.95 : 0.8),
+                      ),
                     ),
                   ),
                 ),
@@ -2212,7 +2293,8 @@ class _LyricsPeek extends ConsumerWidget {
                     child: Text(
                       at < 0 ? '♪' : (line(at).isEmpty ? '♪' : line(at)),
                       key: ValueKey(at),
-                      maxLines: 2,
+                      maxLines: isTv ? 1 : 2,
+                      overflow: isTv ? TextOverflow.ellipsis : null,
                       style: const TextStyle(
                         fontSize: 21,
                         fontWeight: FontWeight.w800,

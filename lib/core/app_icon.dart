@@ -1,3 +1,5 @@
+import 'tv.dart';
+
 import 'dart:io' show Platform;
 
 import 'package:flutter/foundation.dart';
@@ -44,9 +46,9 @@ AppIconOption appIconById(String? id) =>
 class AppIconController extends Notifier<String> {
   static const _channel = MethodChannel('musicapp/icon');
 
-  /// Solo en Android e iPhone/iPad.
+  /// Solo en Android e iPhone/iPad (en la TV se ve el banner).
   static bool get supported =>
-      !kIsWeb && (Platform.isAndroid || Platform.isIOS);
+      !kIsWeb && !isTv && (Platform.isAndroid || Platform.isIOS);
 
   /// En Android el ícono cambia al salir de la app.
   static bool get changesLater => !kIsWeb && Platform.isAndroid;

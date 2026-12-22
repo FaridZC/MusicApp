@@ -1,10 +1,14 @@
 import 'dart:math' show max;
 
+import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 import 'package:material_ui/material_ui.dart';
 
+import '../core/tv.dart';
+import '../features/music/player/player_controller.dart';
 import 'glass.dart';
 import 'layout.dart';
+import 'tv_frame.dart';
 
 class ShellDestination {
   const ShellDestination(
@@ -84,30 +88,56 @@ class AppShell extends StatelessWidget {
     if (isTablet(context)) {
       // iPad o tablet: barra lateral a la izquierda en vez de la de abajo.
       final width = tabletSidebarWidth(MediaQuery.sizeOf(context).width);
+      final sidebar = _Sidebar(
+        width: width,
+        destinations: destinations,
+        selected: _destinationOf(navigationShell.currentIndex),
+        onSelect: (i) => _select(context, i),
+        inMusic: inMusic,
+        extra: sidebarExtra,
+      );
+      final content = MediaQuery.removePadding(
+        context: context,
+        removeLeft: true,
+        child: navigationShell,
+      );
       return Scaffold(
         // El teclado lo acomoda cada pantalla (su propio Scaffold). Si este
         // también se achicara, el espacio del teclado se restaría dos veces y
         // en la tablet acostada Buscar quedaría vacío.
         resizeToAvoidBottomInset: false,
-        body: Row(
-          children: [
-            _Sidebar(
-              width: width,
-              destinations: destinations,
-              selected: _destinationOf(navigationShell.currentIndex),
-              onSelect: (i) => _select(context, i),
-              inMusic: inMusic,
-              extra: sidebarExtra,
-            ),
-            Expanded(
-              child: MediaQuery.removePadding(
-                context: context,
-                removeLeft: true,
-                child: navigationShell,
+        body: isTv
+            ? TvShell(
+                sidebar: sidebar,
+                navigator: () => navigationShell
+                    .route
+                    .branches[navigationShell.currentIndex]
+                    .navigatorKey
+                    .currentState,
+                content: Consumer(
+                  child: content,
+                  builder: (context, ref, child) => Padding(
+                    // Margen también a la derecha y, si suena algo, abajo: el
+                    // mini reproductor no tapa lo seleccionado.
+                    padding: EdgeInsets.only(
+                      right: MediaQuery.paddingOf(context).right,
+                      bottom:
+                          ref.watch(
+                            playerProvider.select((s) => s.current != null),
+                          )
+                          ? 92
+                          : 0,
+                    ),
+                    child: child,
+                  ),
+                ),
+              )
+            : Row(
+                children: [
+                  sidebar,
+                  Expanded(child: content),
+                ],
               ),
-            ),
-          ],
-        ),
       );
     }
     return Scaffold(
@@ -150,7 +180,7 @@ class AppShell extends StatelessWidget {
 /// Barra lateral de la tablet: logo, pestañas, cambiar de sección, lo que
 /// agregue la sección (tus listas) y Ajustes abajo. Angosta (de pie): solo
 /// íconos con el nombre chico debajo.
-class _Sidebar extends StatelessWidget {
+class _Sidebar extends ConsumerWidget {
   const _Sidebar({
     required this.width,
     required this.destinations,
@@ -168,7 +198,7 @@ class _Sidebar extends StatelessWidget {
   final Widget? extra;
 
   @override
-  Widget build(BuildContext context) {
+  Widget build(BuildContext context, WidgetRef ref) {
     final scheme = Theme.of(context).colorScheme;
     final glass = GlassTheme.of(context).enabled;
     final compact = width < 200;
@@ -309,12 +339,22 @@ class _Sidebar extends StatelessWidget {
         const SizedBox(height: 8),
         Divider(color: scheme.outlineVariant.withValues(alpha: 0.4)),
         const SizedBox(height: 8),
-        item(
-          icon: Icon(inMusic ? Icons.people_alt_outlined : Icons.music_note),
-          label: inMusic ? 'Social' : 'Música',
-          tooltip: inMusic ? 'Ir a Social' : 'Ir a Música',
-          onTap: () => context.go(inMusic ? '/social' : '/musica'),
-        ),
+        if (!isTv)
+          item(
+            icon: Icon(inMusic ? Icons.people_alt_outlined : Icons.music_note),
+            label: inMusic ? 'Social' : 'Música',
+            tooltip: inMusic ? 'Ir a Social' : 'Ir a Música',
+            onTap: () => context.go(inMusic ? '/social' : '/musica'),
+          )
+        // TV: llegar al mini reproductor con las flechas es largo; desde
+        // aquí se abre el reproductor completo.
+        else if (ref.watch(playerProvider.select((s) => s.current != null)))
+          item(
+            icon: const Icon(Icons.graphic_eq_rounded),
+            label: 'Sonando',
+            tooltip: 'Abrir el reproductor',
+            onTap: ref.read(playerProvider.notifier).expand,
+          ),
         if (!compact && extra != null)
           Expanded(child: extra!)
         else
@@ -377,6 +417,8 @@ class TopActions extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    // En la TV, Ajustes está en la barra lateral y no hay Social.
+    if (isTv) return const SizedBox(width: 12);
     return Row(
       mainAxisSize: MainAxisSize.min,
       children: [
