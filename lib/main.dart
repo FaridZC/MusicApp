@@ -12,6 +12,7 @@ import 'core/crash_report.dart';
 import 'core/messenger.dart';
 import 'core/push.dart';
 import 'core/router.dart';
+import 'core/tv.dart';
 import 'core/updater.dart';
 import 'core/theme/appearance_controller.dart';
 import 'core/theme/theme_controller.dart';
@@ -22,9 +23,11 @@ import 'features/social/data/now_playing.dart';
 import 'features/social/data/social_providers.dart';
 import 'features/settings/update_sheet.dart';
 import 'shared/glass.dart';
+import 'shared/tv_frame.dart';
 
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
+  await detectTv();
   if (AppConfig.hasSupabase) {
     await Supabase.initialize(
       url: AppConfig.supabaseUrl,
@@ -99,7 +102,8 @@ class _MusicAppState extends ConsumerState<MusicApp> {
         : ref.watch(themeControllerProvider);
     final glass = GlassTheme(
       enabled: look.glass,
-      reduceTransparency: look.reduceTransparency,
+      // En la TV, siempre la versión liviana (sin desenfoques).
+      reduceTransparency: look.reduceTransparency || isTv,
       neon: look.neonOn,
     );
     return MaterialApp.router(
@@ -114,7 +118,8 @@ class _MusicAppState extends ConsumerState<MusicApp> {
       ),
       themeMode: look.effectiveMode,
       // En Cristal, fondo degradado detrás de todas las pantallas.
-      builder: (context, child) => GlassBackdrop(child: child!),
+      builder: (context, child) =>
+          GlassBackdrop(child: isTv ? TvFrame(child: child!) : child!),
       routerConfig: ref.watch(routerProvider),
     );
   }

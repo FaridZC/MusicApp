@@ -6,6 +6,7 @@ import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
 
+import '../../../core/tv.dart';
 import '../../../core/messenger.dart';
 import '../../../shared/glass.dart';
 import '../data/artwork.dart';
@@ -115,7 +116,8 @@ class _LyricsScreenState extends ConsumerState<LyricsScreen> {
             track: track,
             artUrl: art,
             sharing: selected != null,
-            onShare: found == null
+            // En la TV no hay con quién compartir.
+            onShare: found == null || isTv
                 ? null
                 : () => setState(
                     () => _selected = selected == null ? <int>{} : null,

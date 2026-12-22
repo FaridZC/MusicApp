@@ -3,6 +3,7 @@ import 'dart:typed_data';
 
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import '../../../core/tv.dart';
 import '../../../core/config.dart';
 import '../../auth/auth_providers.dart';
 import '../../music/data/music_providers.dart';
@@ -12,7 +13,8 @@ import 'social_repository.dart';
 
 /// `null` cuando no hay Supabase configurado: la sección Social lo necesita.
 final socialRepositoryProvider = Provider<SocialRepository?>((ref) {
-  if (!AppConfig.hasSupabase) return null;
+  // En la TV no hay Social (ni avisos, ni "Escuchando ahora").
+  if (isTv || !AppConfig.hasSupabase) return null;
   final user = ref.watch(currentUserProvider);
   if (user == null) return null;
   return SupabaseSocialRepository(ref.watch(supabaseProvider));

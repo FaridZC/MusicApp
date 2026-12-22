@@ -2,6 +2,7 @@ package com.musicapp.music_app
 
 import android.app.NotificationChannel
 import android.app.NotificationManager
+import android.content.pm.PackageManager
 import android.os.Build
 import android.os.Bundle
 import com.ryanheise.audioservice.AudioServiceActivity
@@ -61,5 +62,14 @@ class MainActivity : AudioServiceActivity() {
         KaraokeBridge.register(flutterEngine.dartExecutor.binaryMessenger)
         CrashLog.register(this, flutterEngine.dartExecutor.binaryMessenger)
         AppIconBridge.register(this, flutterEngine.dartExecutor.binaryMessenger)
+        // ¿Es una TV? (Android TV / Google TV). Ver lib/core/tv.dart.
+        MethodChannel(flutterEngine.dartExecutor.binaryMessenger, "musicapp/app")
+            .setMethodCallHandler { call, result ->
+                if (call.method == "isTv") {
+                    result.success(packageManager.hasSystemFeature(PackageManager.FEATURE_LEANBACK))
+                } else {
+                    result.notImplemented()
+                }
+            }
     }
 }

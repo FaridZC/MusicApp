@@ -11,6 +11,7 @@ import 'package:http/http.dart' as http;
 import 'package:path_provider/path_provider.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
+import '../../../core/tv.dart';
 import '../data/download_repository.dart';
 import '../data/music_providers.dart';
 import '../data/music_source.dart';
@@ -156,7 +157,8 @@ class KaraokeController extends Notifier<KaraokeState> {
   static final bool supported = _checkSupported();
 
   static bool _checkSupported() {
-    if (kIsWeb || !Platform.isAndroid) return false;
+    // Usa canciones descargadas: en la TV no hay.
+    if (kIsWeb || isTv || !Platform.isAndroid) return false;
     try {
       DynamicLibrary.open('libsherpa-onnx-c-api.so');
       return true;
